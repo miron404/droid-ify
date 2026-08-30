@@ -303,19 +303,30 @@ object Database {
     }
 
     /**
-     * Recomputes [Schema.Product.ROW_EXCLUDED] over [productTable]. Callers that publish new rows
-     * run this inside their own transaction, so excluded products are never briefly visible.
+     * Recomputes [Schema.Product.ROW_EXCLUDED] over [productTable] and returns how many rows
+     * changed. Callers that publish new rows run this inside their own transaction, so excluded
+     * products are never briefly visible.
+     *
+     * Only the rows whose verdict actually flips are written: this runs on every launch, and
+     * rewriting the whole table each time would churn the database for nothing.
      */
     private fun markExcluded(
         keywords: Set<String>,
         productTable: String,
         categoryTable: String,
-    ) {
+    ): Int {
         val (match, arguments) = excludeMatch(keywords, productTable, categoryTable)
-        db.execSQL(
-            "UPDATE $productTable SET ${Schema.Product.ROW_EXCLUDED} = ($match)",
-            arguments.toTypedArray(),
+        val statement = db.compileStatement(
+            "UPDATE $productTable SET ${Schema.Product.ROW_EXCLUDED} = ($match) " +
+                "WHERE ${Schema.Product.ROW_EXCLUDED} != ($match)",
         )
+        return statement.use {
+            // The match expression appears twice, so its arguments are bound twice as well.
+            (arguments + arguments).forEachIndexed { index, argument ->
+                it.bindString(index + 1, argument)
+            }
+            it.executeUpdateDelete()
+        }
     }
 
     fun SQLiteDatabase.query(
@@ -566,8 +577,12 @@ object Database {
          * list is edited, which keeps it off the path of each individual list query.
          */
         suspend fun updateExcluded(excludedKeywords: Set<String>) = withContext(Dispatchers.IO) {
-            markExcluded(excludedKeywords, Schema.Product.name, Schema.Category.name)
-            notifyChanged(Subject.Products)
+            val changed = markExcluded(
+                excludedKeywords,
+                Schema.Product.name,
+                Schema.Category.name,
+            )
+            if (changed > 0) notifyChanged(Subject.Products)
         }
 
         fun getAll(): List<Product> {

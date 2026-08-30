@@ -112,6 +112,6 @@ class TabsViewModel @Inject constructor(
 
     companion object {
         private const val STATE_SECTION = "section"
-        private const val SEARCH_DEBOUNCE_MS = 300L
+        private const val SEARCH_DEBOUNCE_MS = 150L
     }
 }
