@@ -35,7 +35,22 @@ jobs:
 
       # Release build, signed by Gradle with the debug keystore committed at app/debug.keystore
       - name: Build Release APK
-        run: ./gradlew assembleRelease
+        run: |
+          set -o pipefail
+          ./gradlew assembleRelease 2>&1 | tee build.log
+
+      # Job logs need a token to read, annotations do not, so put the failure where it can be
+      # seen without one.
+      - name: Surface build failure
+        if: failure()
+        run: |
+          {
+            grep -E '^e: |^\* What went wrong|^Caused by|^> ' -A 2 build.log ||
+              tail -n 60 build.log
+          } > build-error.txt
+          msg=$(head -c 4000 build-error.txt |
+            sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
+          echo "::error::$msg"
 
       - name: Collect APK
         id: apk
