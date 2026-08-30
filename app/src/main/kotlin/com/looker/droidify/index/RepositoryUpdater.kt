@@ -127,6 +127,7 @@ object RepositoryUpdater {
                         repository = repository,
                         indexTypes = indexTypes.subList(1, indexTypes.size),
                         unstable = unstable,
+                        excludedKeywords = excludedKeywords,
                         callback = callback,
                     )
                 } else {
