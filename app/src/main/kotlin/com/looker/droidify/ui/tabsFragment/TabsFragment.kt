@@ -310,6 +310,11 @@ class TabsFragment : ScreenFragment() {
                     viewModel.currentSection.collect(::updateSection)
                 }
                 launch {
+                    viewModel.searchQuery.collect { query ->
+                        productFragments.forEach { it.setSearchQuery(query) }
+                    }
+                }
+                launch {
                     viewModel.allowHomeScreenSwiping.collect {
                         viewPager?.isUserInputEnabled = it
                     }
@@ -560,10 +565,13 @@ class TabsFragment : ScreenFragment() {
         }
     }
 
+    // The field is updated at once so pages created while typing start from the current text.
+    // Pages already on screen are refreshed from the view model's debounced stream instead, so
+    // the list query does not re-run on every keystroke.
     private fun setSearchQuery(query: String?) {
         val newSearchQuery = query.orEmpty()
         searchQuery = newSearchQuery
-        productFragments.forEach { it.setSearchQuery(newSearchQuery) }
+        viewModel.setSearchQuery(newSearchQuery)
     }
 
     private val pageChangeCallback = object : ViewPager2.OnPageChangeCallback() {

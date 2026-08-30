@@ -13,9 +13,13 @@ import com.looker.droidify.ui.tabsFragment.TabsFragment.BackAction
 import com.looker.droidify.utility.common.extension.asStateFlow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 @HiltViewModel
@@ -59,6 +63,17 @@ class TabsViewModel @Inject constructor(
     }.catch { it.printStackTrace() }
         .asStateFlow(emptyList())
 
+    private val searchQueryInput = MutableStateFlow("")
+
+    /**
+     * The list query scans every product row, so it is not worth re-running on each keystroke.
+     * Clearing the field applies at once, there is nothing left to type.
+     */
+    @OptIn(FlowPreview::class)
+    val searchQuery: Flow<String> = searchQueryInput
+        .debounce { query -> if (query.isEmpty()) 0L else SEARCH_DEBOUNCE_MS }
+        .distinctUntilChanged()
+
     val isSearchActionItemExpanded = MutableStateFlow(false)
 
     val showSections = MutableStateFlow(false)
@@ -80,6 +95,10 @@ class TabsViewModel @Inject constructor(
         savedStateHandle[STATE_SECTION] = section
     }
 
+    fun setSearchQuery(query: String) {
+        searchQueryInput.value = query
+    }
+
     fun setSortOrder(sortOrder: SortOrder) {
         viewModelScope.launch {
             settingsRepository.setSortOrder(sortOrder)
@@ -93,5 +112,6 @@ class TabsViewModel @Inject constructor(
 
     companion object {
         private const val STATE_SECTION = "section"
+        private const val SEARCH_DEBOUNCE_MS = 300L
     }
 }
