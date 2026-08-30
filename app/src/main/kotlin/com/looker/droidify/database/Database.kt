@@ -81,6 +81,13 @@ object Database {
             const val ROW_DATA = "data"
             const val ROW_DATA_ITEM = "data_item"
 
+            /**
+             * Set when the product matches the user's exclude list. Kept up to date on sync and
+             * whenever the list is edited, so browsing does not have to match keywords per query.
+             * Must stay the last column: existing databases get it appended by ALTER TABLE.
+             */
+            const val ROW_EXCLUDED = "excluded"
+
             override val memory = false
             override val innerName = "product"
             override val createTable = """
@@ -96,6 +103,7 @@ object Database {
         $ROW_COMPATIBLE INTEGER NOT NULL,
         $ROW_DATA BLOB NOT NULL,
         $ROW_DATA_ITEM BLOB NOT NULL,
+        $ROW_EXCLUDED INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY ($ROW_REPOSITORY_ID, $ROW_PACKAGE_NAME)
       """
             override val createIndex = ROW_PACKAGE_NAME
@@ -255,6 +263,59 @@ object Database {
                 contentValues,
             )
         }
+    }
+
+    /**
+     * Keywords are matched with LIKE, so the wildcards a user may type have to stay literal.
+     */
+    private fun String.escapeLikePattern(): String = this
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+
+    /**
+     * SQL selecting the products matching [keywords], with the arguments to bind, written against
+     * [productTable] and [categoryTable]. A product matches when a keyword occurs in its name,
+     * summary, description, package name or one of its categories. Empty [keywords] match nothing.
+     */
+    private fun excludeMatch(
+        keywords: Set<String>,
+        productTable: String,
+        categoryTable: String,
+    ): Pair<String, List<String>> {
+        val usable = keywords.filter { it.isNotEmpty() }
+        if (usable.isEmpty()) return "0" to emptyList()
+        val arguments = mutableListOf<String>()
+        val sql = usable.joinToString(separator = " OR ") { keyword ->
+            arguments += List(5) { "%${keyword.escapeLikePattern()}%" }
+            QueryBuilder.trimQuery(
+                """($productTable.${Schema.Product.ROW_NAME} LIKE ? ESCAPE '\' OR
+        $productTable.${Schema.Product.ROW_SUMMARY} LIKE ? ESCAPE '\' OR
+        $productTable.${Schema.Product.ROW_DESCRIPTION} LIKE ? ESCAPE '\' OR
+        $productTable.${Schema.Product.ROW_PACKAGE_NAME} LIKE ? ESCAPE '\' OR
+        EXISTS (SELECT 1 FROM $categoryTable AS excluded_category
+        WHERE excluded_category.${Schema.Category.ROW_PACKAGE_NAME} =
+        $productTable.${Schema.Product.ROW_PACKAGE_NAME} AND
+        excluded_category.${Schema.Category.ROW_NAME} LIKE ? ESCAPE '\'))""",
+            )
+        }
+        return sql to arguments
+    }
+
+    /**
+     * Recomputes [Schema.Product.ROW_EXCLUDED] over [productTable]. Callers that publish new rows
+     * run this inside their own transaction, so excluded products are never briefly visible.
+     */
+    private fun markExcluded(
+        keywords: Set<String>,
+        productTable: String,
+        categoryTable: String,
+    ) {
+        val (match, arguments) = excludeMatch(keywords, productTable, categoryTable)
+        db.execSQL(
+            "UPDATE $productTable SET ${Schema.Product.ROW_EXCLUDED} = ($match)",
+            arguments.toTypedArray(),
+        )
     }
 
     fun SQLiteDatabase.query(
@@ -476,10 +537,7 @@ object Database {
             .map { get(packageName, null) }
             .flowOn(Dispatchers.IO)
 
-        suspend fun getUpdates(
-            skipSignatureCheck: Boolean,
-            excludedKeywords: Set<String> = emptySet(),
-        ): List<ProductItem> =
+        suspend fun getUpdates(skipSignatureCheck: Boolean): List<ProductItem> =
             withContext(Dispatchers.IO) {
                 query(
                     installed = true,
@@ -489,7 +547,6 @@ object Database {
                     section = ProductItem.Section.All,
                     order = SortOrder.NAME,
                     signal = null,
-                    excludedKeywords = excludedKeywords,
                 ).use {
                     it.asSequence()
                         .map(ProductAdapter::transformItem)
@@ -497,15 +554,21 @@ object Database {
                 }
             }
 
-        fun getUpdatesStream(
-            skipSignatureCheck: Boolean,
-            excludedKeywords: Set<String> = emptySet(),
-        ): Flow<List<ProductItem>> = flowOf(Unit)
+        fun getUpdatesStream(skipSignatureCheck: Boolean): Flow<List<ProductItem>> = flowOf(Unit)
             .onCompletion { if (it == null) emitAll(flowCollection(Subject.Products)) }
             // Crashes due to immediate retrieval of data?
             .onEach { delay(50) }
-            .map { getUpdates(skipSignatureCheck, excludedKeywords) }
+            .map { getUpdates(skipSignatureCheck) }
             .flowOn(Dispatchers.IO)
+
+        /**
+         * Reapplies the exclude list to every stored product. Cheap enough to run whenever the
+         * list is edited, which keeps it off the path of each individual list query.
+         */
+        suspend fun updateExcluded(excludedKeywords: Set<String>) = withContext(Dispatchers.IO) {
+            markExcluded(excludedKeywords, Schema.Product.name, Schema.Category.name)
+            notifyChanged(Subject.Products)
+        }
 
         fun getAll(): List<Product> {
             return db.query(
@@ -572,7 +635,7 @@ object Database {
             section: ProductItem.Section,
             order: SortOrder,
             signal: CancellationSignal?,
-            excludedKeywords: Set<String> = emptySet(),
+            hideExcluded: Boolean = false,
         ): Cursor {
             val builder = QueryBuilder()
 
@@ -633,16 +696,8 @@ object Database {
                 builder %= section.id.toString()
             }
 
-            for (keyword in excludedKeywords) {
-                if (keyword.isEmpty()) continue
-                builder += """AND product.${Schema.Product.ROW_NAME} NOT LIKE ? ESCAPE '\' AND
-        product.${Schema.Product.ROW_SUMMARY} NOT LIKE ? ESCAPE '\' AND
-        product.${Schema.Product.ROW_DESCRIPTION} NOT LIKE ? ESCAPE '\' AND
-        product.${Schema.Product.ROW_PACKAGE_NAME} NOT LIKE ? ESCAPE '\' AND
-        NOT EXISTS (SELECT 1 FROM ${Schema.Category.name} AS excluded
-        WHERE excluded.${Schema.Category.ROW_PACKAGE_NAME} = product.${Schema.Product.ROW_PACKAGE_NAME} AND
-        excluded.${Schema.Category.ROW_NAME} LIKE ? ESCAPE '\')"""
-                builder %= List(5) { "%${keyword.escapeLikePattern()}%" }
+            if (hideExcluded) {
+                builder += "AND product.${Schema.Product.ROW_EXCLUDED} = 0"
             }
 
             if (searchQuery.isNotEmpty()) {
@@ -669,14 +724,6 @@ object Database {
 
             return builder.query(db, signal).observable(Subject.Products)
         }
-
-        /**
-         * Keywords are matched with LIKE, so the wildcards a user may type have to stay literal.
-         */
-        private fun String.escapeLikePattern(): String = this
-            .replace("\\", "\\\\")
-            .replace("%", "\\%")
-            .replace("_", "\\_")
 
         private fun transform(cursor: Cursor): Product {
             return cursor.getBlob(cursor.getColumnIndexOrThrow(Schema.Product.ROW_DATA))
@@ -900,9 +947,23 @@ object Database {
             }
         }
 
-        fun finishTemporary(repository: Repository, success: Boolean) {
+        fun finishTemporary(
+            repository: Repository,
+            success: Boolean,
+            excludedKeywords: Set<String> = emptySet(),
+        ) {
             if (success) {
                 db.transaction {
+                    // Still inside the transaction that publishes the new index, so products the
+                    // user excluded never show up in the list, not even for an instant. Freshly
+                    // inserted rows already default to 0, so an empty list needs no pass.
+                    if (excludedKeywords.isNotEmpty()) {
+                        markExcluded(
+                            excludedKeywords,
+                            Schema.Product.temporaryName,
+                            Schema.Category.temporaryName,
+                        )
+                    }
                     db.delete(
                         Schema.Product.name,
                         "${Schema.Product.ROW_REPOSITORY_ID} = ?",

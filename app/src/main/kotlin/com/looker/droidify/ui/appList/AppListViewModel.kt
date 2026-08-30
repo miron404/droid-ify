@@ -37,23 +37,17 @@ class AppListViewModel
         .get { sortOrder }
         .asStateFlow(SortOrder.UPDATED)
 
-    private val excludedKeywordsStream = settingsRepository
-        .get { excludedKeywords }
-        .asStateFlow(emptySet())
-
     private val sections = MutableStateFlow<ProductItem.Section>(All)
 
     val state = combine(
         skipSignatureStream,
         sortOrderFlow,
         sections,
-        excludedKeywordsStream,
-    ) { skipSignature, sortOrder, section, excludedKeywords ->
+    ) { skipSignature, sortOrder, section ->
         AppListState(
             sections = section,
             sortOrder = sortOrder,
             skipSignatureCheck = skipSignature,
-            excludedKeywords = excludedKeywords,
         )
     }.asStateFlow(AppListState())
 
@@ -62,13 +56,9 @@ class AppListViewModel
         .asStateFlow(emptyList())
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val showUpdateAllButton = combine(
-        skipSignatureStream,
-        excludedKeywordsStream,
-        ::Pair,
-    ).flatMapLatest { (skip, excludedKeywords) ->
+    val showUpdateAllButton = skipSignatureStream.flatMapLatest { skip ->
         Database.ProductAdapter
-            .getUpdatesStream(skip, excludedKeywords)
+            .getUpdatesStream(skip)
             .map { it.isNotEmpty() }
     }.asStateFlow(false)
 
@@ -91,7 +81,6 @@ data class AppListState(
     val sections: ProductItem.Section = All,
     val sortOrder: SortOrder = SortOrder.UPDATED,
     val skipSignatureCheck: Boolean = false,
-    val excludedKeywords: Set<String> = emptySet(),
 ) {
     fun toRequest(source: AppListFragment.Source, searchQuery: String) = when (source) {
         AppListFragment.Source.AVAILABLE -> Available(
@@ -99,21 +88,18 @@ data class AppListState(
             section = sections,
             order = sortOrder,
             skipSignatureCheck = skipSignatureCheck,
-            excludedKeywords = excludedKeywords,
         )
 
         AppListFragment.Source.INSTALLED -> Installed(
             searchQuery = searchQuery,
             order = sortOrder,
             skipSignatureCheck = skipSignatureCheck,
-            excludedKeywords = excludedKeywords,
         )
 
         AppListFragment.Source.UPDATES -> Updates(
             searchQuery = searchQuery,
             order = sortOrder,
             skipSignatureCheck = skipSignatureCheck,
-            excludedKeywords = excludedKeywords,
         )
     }
 }

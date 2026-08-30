@@ -95,11 +95,13 @@ object RepositoryUpdater {
         context: Context,
         repository: Repository,
         unstable: Boolean,
+        excludedKeywords: Set<String>,
         callback: (Stage, Long, Long?) -> Unit,
     ) = update(
         context = context,
         repository = repository,
         unstable = unstable,
+        excludedKeywords = excludedKeywords,
         indexTypes = listOf(IndexType.INDEX_V1),
         callback = callback,
     )
@@ -108,6 +110,7 @@ object RepositoryUpdater {
         context: Context,
         repository: Repository,
         unstable: Boolean,
+        excludedKeywords: Set<String>,
         indexTypes: List<IndexType>,
         callback: (Stage, Long, Long?) -> Unit,
     ): Result<Boolean> = withContext(Dispatchers.IO) {
@@ -369,7 +372,11 @@ object RepositoryUpdater {
                 }
                 callback(Stage.COMMIT, 0, null)
                 synchronized(cleanupLock) {
-                    Database.UpdaterAdapter.finishTemporary(commitRepository, true)
+                    Database.UpdaterAdapter.finishTemporary(
+                        commitRepository,
+                        true,
+                        excludedKeywords,
+                    )
                 }
                 rollback = false
                 true

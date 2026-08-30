@@ -125,6 +125,13 @@ class Droidify : Application(), SingletonImageLoader.Factory, Configuration.Prov
                 }
             }
             launch {
+                // Reapply on every change, and once at startup so a database that predates the
+                // exclude column, or an import, is brought in line without waiting for a sync.
+                settingsRepository.get { excludedKeywords }.collect {
+                    Database.ProductAdapter.updateExcluded(it)
+                }
+            }
+            launch {
                 settingsRepository.get { cleanUpInterval }.collect {
                     if (it == INFINITE) {
                         CleanUpWorker.removeAllSchedules(applicationContext)

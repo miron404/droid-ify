@@ -192,11 +192,8 @@ class SyncService : ConnectionService<SyncService.Binder>() {
         }
 
         suspend fun updateAllApps() {
-            val settings = settingsRepository.getInitial()
-            val updates = Database.ProductAdapter.getUpdates(
-                skipSignatureCheck = settings.ignoreSignature,
-                excludedKeywords = settings.excludedKeywords,
-            )
+            val skipSignature = settingsRepository.getInitial().ignoreSignature
+            val updates = Database.ProductAdapter.getUpdates(skipSignature)
             updateAllAppsInternal(updates)
         }
 
@@ -558,6 +555,7 @@ class SyncService : ConnectionService<SyncService.Binder>() {
                 this@SyncService,
                 repository,
                 settings.unstableUpdate,
+                settings.excludedKeywords,
             ) { stage, progress, total ->
                 launch {
                     syncState.emit(
@@ -592,10 +590,7 @@ class SyncService : ConnectionService<SyncService.Binder>() {
     suspend fun handleUpdates(settings: Settings) {
         try {
             val blocked = updateNotificationBlockerFragment?.get()?.isAdded == true
-            val updates = Database.ProductAdapter.getUpdates(
-                skipSignatureCheck = settings.ignoreSignature,
-                excludedKeywords = settings.excludedKeywords,
-            )
+            val updates = Database.ProductAdapter.getUpdates(settings.ignoreSignature)
 
             val needStop = started == Started.MANUAL
             started = Started.NO

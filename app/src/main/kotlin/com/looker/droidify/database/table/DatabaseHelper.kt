@@ -52,6 +52,7 @@ class DatabaseHelper(context: Context) :
     override fun onOpen(db: SQLiteDatabase) {
         // Handle memory tables and indexes
         db.execSQL("ATTACH DATABASE ':memory:' AS memory")
+        db.addMissingProductColumns()
         handleTables(db, Schema.Installed, Schema.Lock)
         handlePersistentTables(db, Schema.RBLog, Schema.DownloadStats)
         handleIndexes(
@@ -72,6 +73,26 @@ class DatabaseHelper(context: Context) :
             Schema.RBLog,
             Schema.DownloadStats,
         )
+    }
+
+    /**
+     * The product table is never recreated from its schema, so columns added after a release have
+     * to be appended to the existing database by hand. Appending keeps the column order in step
+     * with [Schema.Product.createTable], which `INSERT INTO product SELECT *` relies on.
+     */
+    private fun SQLiteDatabase.addMissingProductColumns() {
+        val columns = rawQuery("PRAGMA table_info(${Schema.Product.name})", null)
+            .use { cursor ->
+                cursor.asSequence()
+                    .mapNotNull { it.getString(it.getColumnIndexOrThrow("name")) }
+                    .toSet()
+            }
+        if (columns.isNotEmpty() && Schema.Product.ROW_EXCLUDED !in columns) {
+            execSQL(
+                "ALTER TABLE ${Schema.Product.name} " +
+                    "ADD COLUMN ${Schema.Product.ROW_EXCLUDED} INTEGER NOT NULL DEFAULT 0",
+            )
+        }
     }
 
     private fun SQLiteDatabase.addOemRepositories() {
