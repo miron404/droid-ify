@@ -46,6 +46,7 @@ class InstallManager(
     val state = MutableStateFlow<Map<PackageName, InstallState>>(emptyMap())
 
     private val skipSignature = settingsRepository.get { ignoreSignature }
+    private val excludedKeywordsPreference = settingsRepository.get { excludedKeywords }
     private val installerPreference = settingsRepository.get { installerType }
     private val deleteApkPreference = settingsRepository.get { deleteApkOnInstall }
     private val notificationManager by lazy { context.notificationManager }
@@ -115,7 +116,10 @@ class InstallManager(
                     }
                 }
                 if (result == InstallState.Installed && SyncService.autoUpdating) {
-                    val updates = Database.ProductAdapter.getUpdates(skipSignature.first())
+                    val updates = Database.ProductAdapter.getUpdates(
+                        skipSignatureCheck = skipSignature.first(),
+                        excludedKeywords = excludedKeywordsPreference.first(),
+                    )
                     when {
                         updates.isEmpty() -> {
                             SyncService.autoUpdating = false

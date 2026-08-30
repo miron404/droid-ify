@@ -30,6 +30,7 @@ import com.looker.droidify.compose.settings.SettingsViewModel.Companion.cleanUpI
 import com.looker.droidify.compose.settings.SettingsViewModel.Companion.localeCodesList
 import com.looker.droidify.compose.settings.components.ActionSettingItem
 import com.looker.droidify.compose.settings.components.CustomButtonsSettingItem
+import com.looker.droidify.compose.settings.components.ExcludedKeywordsSettingItem
 import com.looker.droidify.compose.settings.components.SelectionSettingItem
 import com.looker.droidify.compose.settings.components.SettingHeader
 import com.looker.droidify.compose.settings.components.SwitchSettingItem
@@ -174,6 +175,14 @@ fun SettingsScreen(
                     description = stringResource(R.string.home_screen_swiping_DESC),
                     checked = settings.homeScreenSwiping,
                     onCheckedChange = viewModel::setHomeScreenSwiping,
+                )
+            }
+
+            item {
+                ExcludedKeywordsSettingItem(
+                    keywords = settings.excludedKeywords,
+                    onAddKeyword = viewModel::addExcludedKeyword,
+                    onRemoveKeyword = viewModel::removeExcludedKeyword,
                 )
             }
 

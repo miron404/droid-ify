@@ -98,6 +98,18 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    fun addExcludedKeyword(keyword: String) {
+        viewModelScope.launch {
+            settingsRepository.addExcludedKeyword(keyword)
+        }
+    }
+
+    fun removeExcludedKeyword(keyword: String) {
+        viewModelScope.launch {
+            settingsRepository.removeExcludedKeyword(keyword)
+        }
+    }
+
     fun setAutoUpdate(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setAutoUpdate(enabled)

@@ -67,6 +67,12 @@ interface SettingsRepository {
 
     suspend fun toggleFavourites(packageName: String)
 
+    suspend fun addExcludedKeyword(keyword: String)
+
+    suspend fun removeExcludedKeyword(keyword: String)
+
+    suspend fun setExcludedKeywords(keywords: Set<String>)
+
     suspend fun setRepoEnabled(repoId: Int, enabled: Boolean)
 
     fun getEnabledRepoIds(): Flow<Set<Int>>

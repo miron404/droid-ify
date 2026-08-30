@@ -476,7 +476,10 @@ object Database {
             .map { get(packageName, null) }
             .flowOn(Dispatchers.IO)
 
-        suspend fun getUpdates(skipSignatureCheck: Boolean): List<ProductItem> =
+        suspend fun getUpdates(
+            skipSignatureCheck: Boolean,
+            excludedKeywords: Set<String> = emptySet(),
+        ): List<ProductItem> =
             withContext(Dispatchers.IO) {
                 query(
                     installed = true,
@@ -486,6 +489,7 @@ object Database {
                     section = ProductItem.Section.All,
                     order = SortOrder.NAME,
                     signal = null,
+                    excludedKeywords = excludedKeywords,
                 ).use {
                     it.asSequence()
                         .map(ProductAdapter::transformItem)
@@ -493,11 +497,14 @@ object Database {
                 }
             }
 
-        fun getUpdatesStream(skipSignatureCheck: Boolean): Flow<List<ProductItem>> = flowOf(Unit)
+        fun getUpdatesStream(
+            skipSignatureCheck: Boolean,
+            excludedKeywords: Set<String> = emptySet(),
+        ): Flow<List<ProductItem>> = flowOf(Unit)
             .onCompletion { if (it == null) emitAll(flowCollection(Subject.Products)) }
             // Crashes due to immediate retrieval of data?
             .onEach { delay(50) }
-            .map { getUpdates(skipSignatureCheck) }
+            .map { getUpdates(skipSignatureCheck, excludedKeywords) }
             .flowOn(Dispatchers.IO)
 
         fun getAll(): List<Product> {
@@ -565,6 +572,7 @@ object Database {
             section: ProductItem.Section,
             order: SortOrder,
             signal: CancellationSignal?,
+            excludedKeywords: Set<String> = emptySet(),
         ): Cursor {
             val builder = QueryBuilder()
 
@@ -625,6 +633,18 @@ object Database {
                 builder %= section.id.toString()
             }
 
+            for (keyword in excludedKeywords) {
+                if (keyword.isEmpty()) continue
+                builder += """AND product.${Schema.Product.ROW_NAME} NOT LIKE ? ESCAPE '\' AND
+        product.${Schema.Product.ROW_SUMMARY} NOT LIKE ? ESCAPE '\' AND
+        product.${Schema.Product.ROW_DESCRIPTION} NOT LIKE ? ESCAPE '\' AND
+        product.${Schema.Product.ROW_PACKAGE_NAME} NOT LIKE ? ESCAPE '\' AND
+        NOT EXISTS (SELECT 1 FROM ${Schema.Category.name} AS excluded
+        WHERE excluded.${Schema.Category.ROW_PACKAGE_NAME} = product.${Schema.Product.ROW_PACKAGE_NAME} AND
+        excluded.${Schema.Category.ROW_NAME} LIKE ? ESCAPE '\')"""
+                builder %= List(5) { "%${keyword.escapeLikePattern()}%" }
+            }
+
             if (searchQuery.isNotEmpty()) {
                 builder += """AND ${Schema.Synthetic.ROW_MATCH_RANK} > 0"""
             }
@@ -649,6 +669,14 @@ object Database {
 
             return builder.query(db, signal).observable(Subject.Products)
         }
+
+        /**
+         * Keywords are matched with LIKE, so the wildcards a user may type have to stay literal.
+         */
+        private fun String.escapeLikePattern(): String = this
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
 
         private fun transform(cursor: Cursor): Product {
             return cursor.getBlob(cursor.getColumnIndexOrThrow(Schema.Product.ROW_DATA))

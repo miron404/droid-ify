@@ -17,7 +17,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.looker.droidify"
+        applicationId = "com.github.miron404.droidify"
         minSdk = 23
         versionName = latestVersionName
         versionCode = 760
@@ -27,8 +27,21 @@ android {
 
     androidResources.generateLocaleConfig = true
 
+    signingConfigs {
+        // A keystore fixed in the repository, so every build of this fork keeps the same
+        // signature and updates install over each other.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storeType = "PKCS12"
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

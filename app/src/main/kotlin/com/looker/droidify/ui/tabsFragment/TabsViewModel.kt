@@ -7,6 +7,7 @@ import com.looker.droidify.database.Database
 import com.looker.droidify.datastore.SettingsRepository
 import com.looker.droidify.datastore.get
 import com.looker.droidify.datastore.model.SortOrder
+import com.looker.droidify.datastore.model.excludes
 import com.looker.droidify.model.ProductItem
 import com.looker.droidify.ui.tabsFragment.TabsFragment.BackAction
 import com.looker.droidify.utility.common.extension.asStateFlow
@@ -34,14 +35,25 @@ class TabsViewModel @Inject constructor(
         .get { homeScreenSwiping }
         .asStateFlow(false)
 
+    private val excludedKeywordsStream = settingsRepository
+        .get { excludedKeywords }
+        .asStateFlow(emptySet())
+
     val sections = combine(
         Database.CategoryAdapter.getAllStream(),
         Database.RepositoryAdapter.getEnabledStream(),
-    ) { categories, repos ->
+        excludedKeywordsStream,
+    ) { categories, repos, excluded ->
         if (repos.isEmpty()) setSection(ProductItem.Section.All)
+        val current = currentSection.value
+        if (current is ProductItem.Section.Category && excluded.excludes(current.name)) {
+            setSection(ProductItem.Section.All)
+        }
         buildList {
             add(ProductItem.Section.All)
-            categories.sorted().mapTo(this, ProductItem.Section::Category)
+            categories.filterNot { excluded.excludes(it) }
+                .sorted()
+                .mapTo(this, ProductItem.Section::Category)
             repos.mapTo(this) { ProductItem.Section.Repository(it.id, it.name) }
         }
     }.catch { it.printStackTrace() }

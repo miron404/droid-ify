@@ -18,18 +18,21 @@ class CursorOwner : Fragment(), LoaderManager.LoaderCallbacks<Cursor> {
             val section: ProductItem.Section,
             val order: SortOrder,
             val skipSignatureCheck: Boolean = false,
+            val excludedKeywords: Set<String> = emptySet(),
         ) : Request(1)
 
         data class Installed(
             val searchQuery: String,
             val order: SortOrder,
             val skipSignatureCheck: Boolean = false,
+            val excludedKeywords: Set<String> = emptySet(),
         ) : Request(2)
 
         data class Updates(
             val searchQuery: String,
             val order: SortOrder,
             val skipSignatureCheck: Boolean = false,
+            val excludedKeywords: Set<String> = emptySet(),
         ) : Request(3)
 
         data object Repositories : Request(4)
@@ -89,6 +92,7 @@ class CursorOwner : Fragment(), LoaderManager.LoaderCallbacks<Cursor> {
                             order = request.order,
                             signal = it,
                             skipSignatureCheck = request.skipSignatureCheck,
+                            excludedKeywords = request.excludedKeywords,
                         )
 
                 is Request.Installed ->
@@ -101,6 +105,7 @@ class CursorOwner : Fragment(), LoaderManager.LoaderCallbacks<Cursor> {
                             order = request.order,
                             signal = it,
                             skipSignatureCheck = request.skipSignatureCheck,
+                            excludedKeywords = request.excludedKeywords,
                         )
 
                 is Request.Updates ->
@@ -113,6 +118,7 @@ class CursorOwner : Fragment(), LoaderManager.LoaderCallbacks<Cursor> {
                             order = request.order,
                             signal = it,
                             skipSignatureCheck = request.skipSignatureCheck,
+                            excludedKeywords = request.excludedKeywords,
                         )
 
                 is Request.Repositories -> Database.RepositoryAdapter.query(it)

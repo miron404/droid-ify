@@ -291,6 +291,14 @@
     <string name="reproducibility_logs">Журналы воспроизводимости</string>
     <string name="reproducibility_logs_summary">Получение и отображение журналов воспроизводимости с IzzyOnDroid. При отключении существующие журналы воспроизводимости удаляются.</string>
     <string name="rb_badge_verified">Проверенная воспроизводимая сборка</string>
+    <string name="excluded_keywords">Исключённые слова</string>
+    <string name="excluded_keywords_description">Скрывать приложения, у которых название, описание, имя пакета или категория содержит одно из этих слов</string>
+    <string name="excluded_keywords_empty">Список пуст. Приложения не фильтруются.</string>
+    <string name="excluded_keyword_add">Добавить слово</string>
+    <string name="excluded_keyword_hint">например, game</string>
+    <string name="excluded_keyword_remove">Удалить слово \"%1$s\"</string>
+    <string name="excluded_keyword_exists">Это слово уже в списке</string>
+
     <string name="scan_qr_code">Сканировать QR-код</string>
     <string name="qr_camera_permission_required">Для сканирования QR-кодов требуется разрешение на доступ к камере</string>
     <string name="qr_scan_failed">Невозможно сканировать QR-код</string>

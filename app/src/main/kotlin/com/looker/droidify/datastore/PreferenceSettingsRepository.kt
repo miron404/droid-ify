@@ -19,6 +19,7 @@ import com.looker.droidify.datastore.model.ProxyPreference
 import com.looker.droidify.datastore.model.ProxyType
 import com.looker.droidify.datastore.model.SortOrder
 import com.looker.droidify.datastore.model.Theme
+import com.looker.droidify.datastore.model.asExcludeKeyword
 import com.looker.droidify.utility.common.Exporter
 import com.looker.droidify.utility.common.extension.updateAsMutable
 import kotlinx.coroutines.flow.Flow
@@ -168,6 +169,25 @@ class PreferenceSettingsRepository(
         }
     }
 
+    override suspend fun addExcludedKeyword(keyword: String) {
+        val normalised = keyword.asExcludeKeyword() ?: return
+        dataStore.edit { preference ->
+            val currentSet = preference[EXCLUDED_KEYWORDS] ?: emptySet()
+            preference[EXCLUDED_KEYWORDS] = currentSet.updateAsMutable { add(normalised) }
+        }
+    }
+
+    override suspend fun removeExcludedKeyword(keyword: String) {
+        val normalised = keyword.asExcludeKeyword() ?: return
+        dataStore.edit { preference ->
+            val currentSet = preference[EXCLUDED_KEYWORDS] ?: emptySet()
+            preference[EXCLUDED_KEYWORDS] = currentSet.updateAsMutable { remove(normalised) }
+        }
+    }
+
+    override suspend fun setExcludedKeywords(keywords: Set<String>) =
+        EXCLUDED_KEYWORDS.update(keywords.mapNotNullTo(mutableSetOf()) { it.asExcludeKeyword() })
+
     override suspend fun setRepoEnabled(repoId: Int, enabled: Boolean) {
         dataStore.edit { preference ->
             val currentSet = preference[ENABLED_REPO_IDS] ?: emptySet()
@@ -246,6 +266,7 @@ class PreferenceSettingsRepository(
         val rbLogMirrorIndex = preferences[RB_MIRROR_INDEX] ?: 0
         val lastModifiedDownloadStats = preferences[LAST_MODIFIED_DS]?.takeIf { it > 0L }
         val favouriteApps = preferences[FAVOURITE_APPS] ?: emptySet()
+        val excludedKeywords = preferences[EXCLUDED_KEYWORDS] ?: emptySet()
         val homeScreenSwiping = preferences[HOME_SCREEN_SWIPING] ?: true
         val enabledRepoIds =
             preferences[ENABLED_REPO_IDS]?.mapNotNull { it.toIntOrNull() }?.toSet() ?: emptySet()
@@ -273,6 +294,7 @@ class PreferenceSettingsRepository(
             rbLogMirrorIndex = rbLogMirrorIndex,
             lastModifiedDownloadStats = lastModifiedDownloadStats,
             favouriteApps = favouriteApps,
+            excludedKeywords = excludedKeywords,
             homeScreenSwiping = homeScreenSwiping,
             enabledRepoIds = enabledRepoIds,
             deleteApkOnInstall = deleteApkOnInstall,
@@ -303,6 +325,7 @@ class PreferenceSettingsRepository(
         val RB_MIRROR_INDEX = intPreferencesKey("key_rb_logs_mirror_index")
         val LAST_MODIFIED_DS = longPreferencesKey("key_last_modified_download_stats")
         val FAVOURITE_APPS = stringSetPreferencesKey("key_favourite_apps")
+        val EXCLUDED_KEYWORDS = stringSetPreferencesKey("key_excluded_keywords")
         val HOME_SCREEN_SWIPING = booleanPreferencesKey("key_home_swiping")
         val DELETE_APK_ON_INSTALL = booleanPreferencesKey("key_delete_apk_on_install")
         val DOWNLOAD_STATISTICS_ENABLED = booleanPreferencesKey("key_download_statistics_enabled")
@@ -366,6 +389,7 @@ class PreferenceSettingsRepository(
             set(RB_MIRROR_INDEX, settings.rbLogMirrorIndex)
             settings.lastModifiedDownloadStats?.let { set(LAST_MODIFIED_DS, it) }
             set(FAVOURITE_APPS, settings.favouriteApps)
+            set(EXCLUDED_KEYWORDS, settings.excludedKeywords)
             set(HOME_SCREEN_SWIPING, settings.homeScreenSwiping)
             set(ENABLED_REPO_IDS, settings.enabledRepoIds.map { it.toString() }.toSet())
             set(DELETE_APK_ON_INSTALL, settings.deleteApkOnInstall)
