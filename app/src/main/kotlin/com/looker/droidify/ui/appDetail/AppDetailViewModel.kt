@@ -24,6 +24,8 @@ import com.looker.droidify.installer.model.InstallState
 import com.looker.droidify.model.InstalledItem
 import com.looker.droidify.model.Product
 import com.looker.droidify.model.Repository
+import com.looker.droidify.model.findSuggested
+import com.looker.droidify.network.Downloader
 import com.looker.droidify.sync.v2.AntiFeatureIndex
 import com.looker.droidify.sync.v2.model.AntiFeatureReason
 import com.looker.droidify.utility.common.extension.asStateFlow
@@ -32,7 +34,10 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -42,6 +47,7 @@ class AppDetailViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val installer: InstallManager,
     private val settingsRepository: SettingsRepository,
+    private val downloader: Downloader,
     customButtonRepository: CustomButtonRepository,
     privacyRepository: PrivacyRepository,
     savedStateHandle: SavedStateHandle,
@@ -85,7 +91,7 @@ class AppDetailViewModel @Inject constructor(
                 isSelf = packageName == BuildConfig.APPLICATION_ID,
                 addressIfUnavailable = suggestedAddress,
             )
-        }
+        }.asStateFlow(AppDetailUiState())
 
     val state = combine(appState, AntiFeatureIndex.revision) { state, _ ->
         val reasons = buildMap {
@@ -99,6 +105,23 @@ class AppDetailViewModel @Inject constructor(
         }
         state.copy(antiFeatureReasons = reasons)
     }.asStateFlow(AppDetailUiState())
+
+    init {
+        viewModelScope.launch {
+            appState.map { state ->
+                val sources = state.repos.associateBy(Repository::id)
+                state.products.mapNotNull { product ->
+                    sources[product.repositoryId]?.let { product to it }
+                }.findSuggested(state.installedItem)?.let { (product, repository) ->
+                    product.displayRelease?.takeIf { product.antiFeatures.isNotEmpty() }
+                        ?.let { repository to it.hash }
+                }
+            }.distinctUntilChanged().collectLatest { selected ->
+                val (repository, hash) = selected ?: return@collectLatest
+                AntiFeatureIndex.ensureForRelease(context, downloader, repository, packageName, hash)
+            }
+        }
+    }
 
     fun shizukuState(context: Context): ShizukuState? {
         val isSelected =

@@ -8,6 +8,18 @@ import kotlin.test.assertNull
 
 class AntiFeatureIndexTest {
     @Test
+    fun `Forkgram shows the advertising note from its repository APK`() {
+        val snapshot = requireNotNull(javaClass.getResourceAsStream("/forkgram-index-v2.json"))
+            .use { readAntiFeatureIndex(it) }
+        val reasons = snapshot.packages.getValue("org.forkgram.messenger")
+            .getValue("d057423dd8650c03c0a61f8424846ff20d8922563e636b48cd6aa32a0f994c16")
+        assertEquals(
+            "Displays advertisements in channels, bot chats, and search",
+            reasons.getValue("Ads").localizedAntiFeatureReason("en-US"),
+        )
+    }
+
+    @Test
     fun `reads APK specific reasons from an F-Droid repository fixture`() {
         val snapshot = requireNotNull(javaClass.getResourceAsStream("/fdroid_index_v2.json"))
             .use { readAntiFeatureIndex(it) }

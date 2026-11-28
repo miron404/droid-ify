@@ -1,0 +1,31 @@
+{
+  "repo": {
+    "timestamp": 1795648445236
+  },
+  "packages": {
+    "org.forkgram.messenger": {
+      "versions": {
+        "d057423dd8650c03c0a61f8424846ff20d8922563e636b48cd6aa32a0f994c16": {
+          "antiFeatures": {
+            "Ads": {
+              "en-US": "Displays advertisements in channels, bot chats, and search"
+            },
+            "NonFreeNet": {
+              "en-US": "Relies on telegram's servers"
+            }
+          }
+        },
+        "167da0d394550ee54a975dc95223cc37b18fe8e0698a6092628aac271699b48b": {
+          "antiFeatures": {
+            "Ads": {
+              "en-US": "Displays advertisements in channels, bot chats, and search"
+            },
+            "NonFreeNet": {
+              "en-US": "Relies on telegram's servers"
+            }
+          }
+        }
+      }
+    }
+  }
+}

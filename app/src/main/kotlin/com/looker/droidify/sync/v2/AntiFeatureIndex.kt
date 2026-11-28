@@ -1,6 +1,8 @@
 package com.looker.droidify.sync.v2
 
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 import com.fasterxml.jackson.core.JsonParser
 import com.fasterxml.jackson.core.JsonToken
 import com.looker.droidify.data.model.Fingerprint
@@ -18,6 +20,7 @@ import com.looker.droidify.utility.common.extension.parseDictionary
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -46,7 +49,9 @@ internal data class AntiFeatureSnapshot(
 
 @OptIn(ExperimentalSerializationApi::class)
 internal object AntiFeatureIndex {
+    private const val ON_DEMAND_RETRY_MILLIS = 120_000L
     private val mutex = Mutex()
+    private val onDemandAttempts = mutableMapOf<Pair<String, String>, Long>()
     private val mutableRevision = MutableStateFlow(0L)
     val revision = mutableRevision.asStateFlow()
 
@@ -61,6 +66,52 @@ internal object AntiFeatureIndex {
 
         val saved = snapshotFile(context, repository)
         val previous = readSnapshot(saved, repository)
+        refresh(downloader, repository, fingerprint, saved, previous, onProgress)
+    }
+
+    suspend fun ensureForRelease(
+        context: Context,
+        downloader: Downloader,
+        repository: Repository,
+        packageName: String,
+        apkHash: String,
+    ) = withContext(Dispatchers.IO) {
+        val fingerprint = Fingerprint(repository.fingerprint)
+        if (!repository.enabled || !fingerprint.isValid || apkHash.isBlank()) return@withContext
+
+        mutex.withLock {
+            val saved = snapshotFile(context, repository)
+            val previous = readSnapshot(saved, repository)
+            if (previous != null && (previous.timestamp >= repository.timestamp ||
+                    previous.packages[packageName]?.containsKey(apkHash.lowercase()) == true)
+            ) {
+                return@withLock
+            }
+
+            val source = repository.address to fingerprint.value.lowercase()
+            val now = SystemClock.elapsedRealtime()
+            onDemandAttempts.entries.removeAll { now - it.value >= ON_DEMAND_RETRY_MILLIS }
+            if (source in onDemandAttempts) return@withLock
+
+            try {
+                refresh(downloader, repository, fingerprint, saved, previous)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w("AntiFeatureIndex", "Could not load anti-feature details", e)
+            }
+            onDemandAttempts[source] = SystemClock.elapsedRealtime()
+        }
+    }
+
+    private suspend fun refresh(
+        downloader: Downloader,
+        repository: Repository,
+        fingerprint: Fingerprint,
+        saved: File,
+        previous: AntiFeatureSnapshot?,
+        onProgress: ProgressListener? = null,
+    ) {
         val downloads = VerifiedV2Downloads(downloader, repository.address) {
             authentication(repository.authentication)
         }
@@ -69,11 +120,13 @@ internal object AntiFeatureIndex {
             val signed = try {
                 downloads.entry(temporary, fingerprint, previous?.etag)
             } catch (e: IndexHttpException) {
-                if (e.statusCode == 404 || e.statusCode == 410) return@withLock
+                if (e.statusCode == 404 || e.statusCode == 410) return
                 throw e
-            } ?: return@withLock
+            } ?: return
             val entry = signed.entry
-            if (entry.timestamp < maxOf(repository.timestamp, previous?.timestamp ?: 0)) {
+            // The v1 catalog and v2 entry can come from different CDN generations.
+            // APK hashes tie reasons to the catalog even when their timestamps differ.
+            if (previous != null && entry.timestamp < previous.timestamp) {
                 throw IOException("Repository anti-feature index is older than the cached index")
             }
             val coroutineContext = currentCoroutineContext()
