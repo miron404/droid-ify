@@ -898,7 +898,7 @@ class AppDetailAdapter(private val callbacks: Callbacks) :
 
         val reasons = antiFeatureReasons[productRepository.second.id].orEmpty()
         val languageTags = ConfigurationCompat.getLocales(context.resources.configuration).toLanguageTags()
-        val descriptionColor = context.getColorFromAttr(MaterialR.attr.colorOnSurfaceVariant)
+        val descriptionColor = context.getColorFromAttr(MaterialR.attr.colorOnSurfaceVariant).defaultColor
         val antiFeatures = buildSpannedString {
             (productRepository.first.antiFeatures + reasons.keys).distinct().forEachIndexed { index, tag ->
                 if (index > 0) append("\n\n")
