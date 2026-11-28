@@ -73,7 +73,7 @@ internal object AntiFeatureIndex {
                 throw e
             } ?: return@withLock
             val entry = signed.entry
-            if (previous != null && entry.timestamp < previous.timestamp) {
+            if (entry.timestamp < maxOf(repository.timestamp, previous?.timestamp ?: 0)) {
                 throw IOException("Repository anti-feature index is older than the cached index")
             }
             val coroutineContext = currentCoroutineContext()

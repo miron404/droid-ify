@@ -11,6 +11,7 @@ import com.looker.droidify.sync.common.assets
 import com.looker.droidify.sync.common.benchmark
 import com.looker.droidify.sync.common.downloadIndex
 import com.looker.droidify.sync.v2.EntrySyncable
+import com.looker.droidify.sync.v2.v2IndexCacheFile
 import com.looker.droidify.sync.v2.model.Entry
 import com.looker.droidify.sync.v2.model.IndexV2
 import kotlinx.coroutines.CoroutineDispatcher
@@ -24,6 +25,9 @@ import org.junit.runner.RunWith
 import kotlin.system.measureTimeMillis
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.test.fail
 
 @RunWith(AndroidJUnit4::class)
@@ -82,7 +86,7 @@ class EntrySyncableTest {
                 url = "entry.jar",
             )
             measureTimeMillis {
-                with(file.toJarScope<Entry>()) {
+                file.toJarScope<Entry>().use {
                     val output = json()
                     val jarFingerprint =
                         fingerprint ?: invalid("Jar entry does not contain a fingerprint")
@@ -98,54 +102,40 @@ class EntrySyncableTest {
         println(output)
     }
 
+    @OptIn(ExperimentalSerializationApi::class)
     @Test
     fun check_if_patch_applies() = runTest(dispatcher) {
-        // Downloads old index file as the index file does not exist
-        val (fingerprint1, index1) = syncAndGet(syncable, repo) ?: fail("Result should not be null")
-        assert(index1 != null)
-        // Downloads the diff as the index file exists and is older than entry version
-        val (fingerprint2, index2) = syncAndGet(
-            syncable,
-            repo.copy(
-                versionInfo = repo.versionInfo?.copy(
-                    timestamp = index1!!.repo.timestamp,
-                ),
-            ),
-        ) ?: fail("Result should not be null")
-        assert(index2 != null)
-        val index2NonNull = requireNotNull(index2)
-        // Does not download anything
-        val (fingerprint3, index3) = syncAndGet(
-            syncable,
-            repo.copy(
-                versionInfo = repo.versionInfo?.copy(
-                    timestamp = index2NonNull.repo.timestamp,
-                ),
-            ),
-        ) ?: fail("Result should not be null")
-        assert(index3 == null)
+        val cachedFile = v2IndexCacheFile(context, repo, requireNotNull(repo.fingerprint))
+        assets("izzy_index_v2.json").use { input ->
+            cachedFile.outputStream().use { input.copyTo(it) }
+        }
+        val originalTimestamp = cachedFile.inputStream().use {
+            JsonParser.decodeFromStream<IndexV2>(it).repo.timestamp
+        }
+        assertTrue(cachedFile.setLastModified(originalTimestamp))
+        try {
+            val (fingerprint, index) = syncAndGet(
+                syncable,
+                repo.copy(versionInfo = repo.versionInfo?.copy(timestamp = originalTimestamp)),
+            ) ?: fail("Result should not be null")
+            val patched = assertNotNull(index)
+            assertEquals(newIndex.repo.timestamp, patched.repo.timestamp)
+            assertContentEquals(newIndex.packages.keys.sorted(), patched.packages.keys.sorted())
+            assertContentEquals(
+                newIndex.packages.values.flatMap { it.versions.keys }.sorted(),
+                patched.packages.values.flatMap { it.versions.keys }.sorted(),
+            )
+            assertEquals(newIndex.repo.antiFeatures.keys, patched.repo.antiFeatures.keys)
+            assertEquals(newIndex.repo.categories.keys, patched.repo.categories.keys)
 
-        // Check if all the packages are same
-        assertContentEquals(newIndex.packages.keys.sorted(), index2NonNull.packages.keys.sorted())
-        // Check if all the version hashes are same
-        assertContentEquals(
-            newIndex.packages.values.flatMap { it.versions.keys }.sorted(),
-            index2NonNull.packages.values.flatMap { it.versions.keys }.sorted(),
-        )
-
-        // Check if repo antifeatures are same
-        assertContentEquals(
-            newIndex.repo.antiFeatures.keys.sorted(),
-            index2NonNull.repo.antiFeatures.keys.sorted(),
-        )
-
-        // Check if repo categories are same
-        assertContentEquals(
-            newIndex.repo.categories.keys.sorted(),
-            index2NonNull.repo.categories.keys.sorted(),
-        )
-
-        assertEquals(fingerprint1, fingerprint2)
-        assertEquals(fingerprint2, fingerprint3)
+            val (fingerprintAfter, unchanged) = syncAndGet(
+                syncable,
+                repo.copy(versionInfo = repo.versionInfo?.copy(timestamp = patched.repo.timestamp)),
+            ) ?: fail("Result should not be null")
+            assertNull(unchanged)
+            assertEquals(fingerprint, fingerprintAfter)
+        } finally {
+            cachedFile.delete()
+        }
     }
 }

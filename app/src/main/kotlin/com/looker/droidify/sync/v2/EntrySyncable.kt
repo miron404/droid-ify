@@ -1,7 +1,10 @@
 package com.looker.droidify.sync.v2
 
 import android.content.Context
+import com.looker.droidify.data.encryption.sha256
+import com.looker.droidify.data.model.Fingerprint
 import com.looker.droidify.data.model.Repo
+import com.looker.droidify.data.model.hex
 import com.looker.droidify.network.Downloader
 import com.looker.droidify.network.ProgressListener
 import com.looker.droidify.network.header.authentication
@@ -30,9 +33,9 @@ class EntrySyncable(
 ) : Syncable<Entry> {
     @OptIn(ExperimentalSerializationApi::class)
     override suspend fun sync(repo: Repo, block: (SyncState) -> Unit) = withContext(dispatcher) {
-        val indexFile = Cache.getIndexFile(context, "repo_${repo.id}_$INDEX_V2_NAME")
-        val payload = File.createTempFile("index_v2_", ".tmp", indexFile.parentFile)
-        val candidate = File.createTempFile("index_v2_", ".tmp", indexFile.parentFile)
+        val directory = Cache.getIndexFile(context, INDEX_V2_NAME).parentFile
+        val payload = File.createTempFile("index_v2_", ".tmp", directory)
+        val candidate = File.createTempFile("index_v2_", ".tmp", directory)
         val onProgress: ProgressListener = { bytes, total ->
             block(SyncState.IndexDownload.Progress(repo.id, bytes percentBy total))
         }
@@ -45,6 +48,7 @@ class EntrySyncable(
             block(SyncState.IndexDownload.Success(repo.id))
             block(SyncState.JarParsing.Success(repo.id, signed.fingerprint))
             val entry = signed.entry
+            val indexFile = v2IndexCacheFile(context, repo, signed.fingerprint)
             val timestamp = repo.versionInfo?.timestamp
             if (timestamp != null && timestamp > entry.timestamp) {
                 throw IOException("Repository v2 index is older than the current version")
@@ -91,4 +95,9 @@ class EntrySyncable(
             candidate.delete()
         }
     }
+}
+
+internal fun v2IndexCacheFile(context: Context, repo: Repo, signer: Fingerprint): File {
+    val key = sha256("${repo.address}\n${signer.value.lowercase()}").hex()
+    return Cache.getIndexFile(context, "repo_${repo.id}_${key}_$INDEX_V2_NAME")
 }

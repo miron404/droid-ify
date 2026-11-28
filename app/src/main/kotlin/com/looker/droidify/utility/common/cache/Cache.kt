@@ -33,7 +33,7 @@ object Cache {
         return File(
             context.cacheDir,
             name,
-        ).apply { isDirectory || mkdirs() || throw RuntimeException() }
+        ).apply { check(isDirectory || mkdirs() || isDirectory) { "Cannot create cache directory: $path" } }
     }
 
     private fun applyOrMode(file: File, mode: Int) {
