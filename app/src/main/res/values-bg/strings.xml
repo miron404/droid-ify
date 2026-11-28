@@ -169,14 +169,14 @@
     <string name="root_installer">Root инсталатор</string>
     <string name="shizuku_installer">Shizuku/Sui инсталатор</string>
     <plurals name="days">
-        <item quantity="one">ден</item>
-        <item quantity="other">дни</item>
+        <item quantity="one">%d ден</item>
+        <item quantity="other">%d дни</item>
     </plurals>
     <string name="only_on_wifi_with_charging">Само при Wi-Fi и зареждане</string>
     <string name="cleanup_title">Интервал за почистване на APK</string>
     <plurals name="hours">
-        <item quantity="one">час</item>
-        <item quantity="other">часа</item>
+        <item quantity="one">%d час</item>
+        <item quantity="other">%d часа</item>
     </plurals>
     <string name="io_error_DESC">Невъзможност за извършване на определени действия</string>
     <string name="material_you_desc">Използване на Material You цветове</string>
@@ -285,4 +285,7 @@
     <string name="download_statistics_summary">Извличане и показване на месечните данни за броя изтегляния от IzzyOnDroid. Деактивирането изчиства съществуващите статистически данни за изтеглянията.</string>
     <string name="reproducibility_logs">Регистри за възпроизводимост</string>
     <string name="reproducibility_logs_summary">Извличане и показване на възпроизводими регистри за проверка на компилации от IzzyOnDroid. Деактивирането изчиства съществуващите регистри за възпроизводимост.</string>
+    <string name="scan_qr_code">Сканиране на QR код</string>
+    <string name="qr_camera_permission_required">За сканиране на QR кодове се изисква разрешение за достъп до камерата</string>
+    <string name="qr_scan_failed">Неуспешно сканиране на QR кода</string>
 </resources>

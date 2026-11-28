@@ -12,7 +12,6 @@ import android.view.MenuItem
 import android.view.View
 import androidx.appcompat.app.AlertDialog
 import androidx.core.net.toUri
-import androidx.core.os.bundleOf
 import androidx.fragment.app.DialogFragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -42,6 +41,7 @@ import com.looker.droidify.ui.ScreenFragment
 import com.looker.droidify.ui.appDetail.AppDetailViewModel.Companion.ARG_PACKAGE_NAME
 import com.looker.droidify.ui.appDetail.AppDetailViewModel.Companion.ARG_REPO_ADDRESS
 import com.looker.droidify.utility.common.cache.Cache
+import com.looker.droidify.utility.common.extension.authentication
 import com.looker.droidify.utility.common.extension.getLauncherActivities
 import com.looker.droidify.utility.common.extension.getMutatedIcon
 import com.looker.droidify.utility.common.extension.isFirstItemVisible
@@ -71,10 +71,10 @@ class AppDetailFragment() : ScreenFragment(), AppDetailAdapter.Callbacks {
     }
 
     constructor(packageName: String, repoAddress: String? = null) : this() {
-        arguments = bundleOf(
-            ARG_PACKAGE_NAME to packageName,
-            ARG_REPO_ADDRESS to repoAddress,
-        )
+        arguments = Bundle().apply {
+            putString(ARG_PACKAGE_NAME, packageName)
+            if (repoAddress != null) putString(ARG_REPO_ADDRESS, repoAddress)
+        }
     }
 
     private enum class Action(
@@ -114,7 +114,7 @@ class AppDetailFragment() : ScreenFragment(), AppDetailAdapter.Callbacks {
     private val downloadConnection = Connection(
         serviceClass = DownloadService::class.java,
         onBind = { _, binder ->
-            lifecycleScope.launch {
+            viewLifecycleOwner.lifecycleScope.launch {
                 binder.downloadState.collect(::updateDownloadState)
             }
         },
@@ -339,10 +339,10 @@ class AppDetailFragment() : ScreenFragment(), AppDetailAdapter.Callbacks {
         isActionVisible: Boolean = (recyclerView?.layoutManager as LinearLayoutManager)
             .findFirstVisibleItemPosition() == 0,
     ) {
-        toolbar.title = if (isActionVisible) {
-            getString(stringRes.application)
-        } else {
+        toolbar.title = if (!isActionVisible) {
             products.firstOrNull()?.first?.name ?: getString(stringRes.application)
+        } else {
+            null
         }
         val (actions, primaryAction) = actions
         val displayActions = actions.updateAsMutable {
@@ -520,27 +520,36 @@ class AppDetailFragment() : ScreenFragment(), AppDetailAdapter.Callbacks {
     }
 
     override fun onScreenshotClick(position: Int) {
+        val (product, repository) = products.findSuggested(installed?.installedItem) ?: return
+        val screenshots = product.screenshots
+        val size = screenshots.count { it.type != Product.Screenshot.Type.VIDEO }
+        val isRTL = context?.resources?.configuration?.layoutDirection == View.LAYOUT_DIRECTION_RTL
         if (imageViewer == null) {
-            val productRepository = products.findSuggested(installed?.installedItem) ?: return
-            val isRTL = requireContext().resources.configuration.layoutDirection ==
-                View.LAYOUT_DIRECTION_RTL
-            val screenshots = productRepository.first.screenshots
-                .filterNot { it.type == Product.Screenshot.Type.VIDEO }
-                .run { if (isRTL) reversed() else this }
+            val images = screenshots.filterNot { it.type == Product.Screenshot.Type.VIDEO }
+                .let { if (isRTL) it.reversed() else it }
             imageViewer = StfalconImageViewer
-                .Builder(context, screenshots) { view, current ->
+                .Builder(context, images) { view, current ->
                     val screenshotUrl = current.url(
-                        context = requireContext(),
-                        repository = productRepository.second,
+                        repository = repository,
                         packageName = viewModel.packageName,
                     )
                     view.load(screenshotUrl) {
+                        authentication(repository.authentication)
                         allowHardware(false)
                     }
                 }
         }
-        imageViewer?.withStartPosition(position)
+        val i = if (screenshots.any { it.type == Product.Screenshot.Type.VIDEO }) {
+            position - 1
+        } else {
+            position
+        }
+        imageViewer?.withStartPosition(if (isRTL) size - 1 - i else i)
         imageViewer?.show()
+    }
+
+    override fun onVideoClick(url: String) {
+        context?.openLink(url)
     }
 
     override fun onReleaseClick(release: Release) {
