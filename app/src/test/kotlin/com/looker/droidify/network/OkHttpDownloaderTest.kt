@@ -16,6 +16,7 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 class OkHttpDownloaderTest {
 
@@ -37,6 +38,25 @@ class OkHttpDownloaderTest {
                     "/notfound" -> MockResponse(code = 404)
                     "/notmodified" -> MockResponse(code = 304)
                     "/authenticate" -> MockResponse(code = 401)
+                    "/partial" -> MockResponse.Builder().code(206)
+                        .addHeader("Content-Range", "bytes 3-6/7")
+                        .addHeader("ETag", "\"release\"")
+                        .body("cess").build()
+
+                    "/unsatisfiable" -> if (request.headers["Range"] != null) {
+                        MockResponse(code = 416)
+                    } else {
+                        MockResponse(code = 200, body = "fresh")
+                    }
+
+                    "/wrong-range" -> if (request.headers["Range"] != null) {
+                        MockResponse.Builder().code(206)
+                            .addHeader("Content-Range", "bytes 2-5/6")
+                            .body("junk").build()
+                    } else {
+                        MockResponse(code = 200, body = "fresh")
+                    }
+
                     else -> TODO("Not implemented for: ${request.url.encodedPath}")
                 }
         }
@@ -124,5 +144,67 @@ class OkHttpDownloaderTest {
             },
         )
         assertIs<NetworkResponse.Error.Http>(response)
+    }
+
+    @Test
+    fun `valid partial response appends the remaining bytes`() = runTest {
+        partialFile("/partial") { file ->
+            val response = downloader.downloadToFile(url("/partial"), file, resume = true)
+            assertIs<NetworkResponse.Success>(response)
+            assertEquals("success", file.readText())
+            val request = server.takeRequest()
+            assertEquals("bytes=3-", request.headers["Range"])
+            assertEquals("\"release\"", request.headers["If-Range"])
+            assertEquals("identity", request.headers["Accept-Encoding"])
+        }
+    }
+
+    @Test
+    fun `full response replaces partial content and resets progress`() = runTest {
+        partialFile("/success") { file ->
+            var received = 0L
+            val response = downloader.downloadToFile(url("/success"), file, resume = true) { read, _ ->
+                received = read.value
+            }
+            assertIs<NetworkResponse.Success>(response)
+            assertEquals("success", file.readText())
+            assertEquals(7L, received)
+            assertEquals("bytes=3-", server.takeRequest().headers["Range"])
+        }
+    }
+
+    @Test
+    fun `unusable ranges restart with a full request`() = runTest {
+        for (path in listOf("/unsatisfiable", "/wrong-range")) {
+            partialFile(path) { file ->
+                val response = downloader.downloadToFile(url(path), file, resume = true)
+                assertIs<NetworkResponse.Success>(response)
+                assertEquals("fresh", file.readText())
+                assertEquals("bytes=3-", server.takeRequest().headers["Range"])
+                assertNull(server.takeRequest().headers["Range"])
+            }
+        }
+    }
+
+    @Test
+    fun `not modified leaves the target intact`() = runTest {
+        partialFile("/notmodified") { file ->
+            val response = downloader.downloadToFile(url("/notmodified"), file)
+            assertEquals(304, assertIs<NetworkResponse.Success>(response).statusCode)
+            assertEquals("suc", file.readText())
+        }
+    }
+
+    private suspend fun partialFile(path: String, test: suspend (File) -> Unit) {
+        val file = File.createTempFile("download", ".apk")
+        val validator = file.downloadValidatorFile()
+        try {
+            file.writeText("suc")
+            validator.writeText("${url(path)}\n\"release\"")
+            test(file)
+        } finally {
+            validator.delete()
+            file.delete()
+        }
     }
 }

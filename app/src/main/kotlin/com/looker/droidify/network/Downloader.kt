@@ -14,6 +14,7 @@ interface Downloader {
         url: String,
         target: File,
         headers: Headers.Builder.() -> Unit = {},
+        resume: Boolean = false,
         block: ProgressListener? = null,
     ): NetworkResponse
 }

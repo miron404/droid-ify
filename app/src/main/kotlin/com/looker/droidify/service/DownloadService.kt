@@ -3,7 +3,6 @@ package com.looker.droidify.service
 import android.app.PendingIntent
 import android.content.Intent
 import android.graphics.Color
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
 import com.looker.droidify.BuildConfig
@@ -26,6 +25,7 @@ import com.looker.droidify.model.Repository
 import com.looker.droidify.network.DataSize
 import com.looker.droidify.network.Downloader
 import com.looker.droidify.network.NetworkResponse
+import com.looker.droidify.network.downloadValidatorFile
 import com.looker.droidify.network.header.authentication
 import com.looker.droidify.network.percentBy
 import com.looker.droidify.network.validation.ValidationResult
@@ -39,16 +39,22 @@ import com.looker.droidify.utility.common.extension.startServiceCompat
 import com.looker.droidify.utility.common.extension.stopForegroundCompat
 import com.looker.droidify.utility.common.extension.toPendingIntent
 import com.looker.droidify.utility.common.extension.updateAsMutable
-import com.looker.droidify.utility.common.log
 import com.looker.droidify.utility.notifications.createInstallNotification
 import com.looker.droidify.utility.notifications.installNotification
 import dagger.hilt.android.AndroidEntryPoint
+import java.io.EOFException
 import java.io.File
+import java.net.ProtocolException
+import java.net.SocketException
+import java.net.UnknownHostException
 import javax.inject.Inject
+import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -56,9 +62,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.yield
+import kotlinx.coroutines.withContext
 import com.looker.droidify.R.string as stringRes
 
 @AndroidEntryPoint
@@ -66,6 +70,8 @@ class DownloadService : ConnectionService<DownloadService.Binder>() {
     companion object {
         private const val ACTION_CANCEL = "${BuildConfig.APPLICATION_ID}.intent.action.CANCEL"
         private const val NOTIFICATION_UPDATE_SAMPLING = 400L
+        private const val MAX_RETRIES = 2
+        private const val MAX_RETRY_DELAY_MILLIS = 5_000L
     }
 
     @Inject
@@ -121,14 +127,12 @@ class DownloadService : ConnectionService<DownloadService.Binder>() {
             get() = "download-$packageName"
     }
 
-    private data class CurrentTask(val task: Task, val lastState: State, val job: Job? = null)
+    private data class CurrentTask(val task: Task, val job: Job)
 
     private var started = false
     private var foregroundFailed = false
     private val tasks = mutableListOf<Task>()
     private var currentTask: CurrentTask? = null
-
-    private val lock = Mutex()
 
     inner class Binder : android.os.Binder() {
         val downloadState = _downloadState.asStateFlow()
@@ -147,28 +151,29 @@ class DownloadService : ConnectionService<DownloadService.Binder>() {
                 authentication = repository.authentication,
                 isUpdate = isUpdate,
             )
-            if (Cache.getReleaseFile(this@DownloadService, release.cacheFileName).exists()) {
-                lifecycleScope.launch { publishSuccess(task) }
-                return
-            }
-            cancelTasks(packageName)
-            cancelCurrentTask(packageName)
-            notificationManager?.cancel(
-                task.notificationTag,
-                Constants.NOTIFICATION_ID_DOWNLOADING,
-            )
-            tasks += task
-            if (currentTask == null) {
-                handleDownload()
-            } else {
-                updateCurrentQueue { add(packageName) }
-            }
+            lifecycleScope.launch { enqueueTask(task) }
         }
 
         fun cancel(packageName: String) {
-            cancelTasks(packageName)
-            cancelCurrentTask(packageName)
+            lifecycleScope.launch {
+                cancelTasks(packageName)
+                cancelCurrentTask(packageName)
+            }
         }
+    }
+
+    private suspend fun enqueueTask(task: Task) {
+        if (foregroundFailed) return
+        if (Cache.getReleaseFile(this, task.release.cacheFileName).exists()) {
+            publishSuccess(task)
+            return
+        }
+        cancelTasks(task.packageName)
+        cancelCurrentTask(task.packageName)
+        notificationManager?.cancel(task.notificationTag, Constants.NOTIFICATION_ID_DOWNLOADING)
+        tasks += task
+        updateCurrentQueue { add(task.packageName) }
+        handleDownload()
     }
 
     private val binder = Binder()
@@ -189,10 +194,10 @@ class DownloadService : ConnectionService<DownloadService.Binder>() {
 
         lifecycleScope.launch {
             _downloadState
-                .filter { currentTask != null }
+                .filter { it.currentItem is State.Connecting || it.currentItem is State.Downloading }
                 .sample(NOTIFICATION_UPDATE_SAMPLING.milliseconds)
                 .collectLatest {
-                    publishForegroundState(false, it.currentItem)
+                    publishForegroundState(it.currentItem)
                 }
         }
     }
@@ -212,8 +217,7 @@ class DownloadService : ConnectionService<DownloadService.Binder>() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
-            currentTask?.let { binder.cancel(it.task.packageName) }
-            stopSelf()
+            currentTask?.let { cancelCurrentTask(it.task.packageName) }
         } else {
             val promoted = startForegroundSafe(
                 id = Constants.NOTIFICATION_ID_DOWNLOADING,
@@ -243,8 +247,7 @@ class DownloadService : ConnectionService<DownloadService.Binder>() {
     private fun cancelCurrentTask(packageName: String?) {
         currentTask?.let {
             if (packageName == null || it.task.packageName == packageName) {
-                it.job?.cancel()
-                currentTask = null
+                it.job.cancel()
                 updateCurrentState(State.Cancel(it.task.packageName))
             }
         }
@@ -335,15 +338,10 @@ class DownloadService : ConnectionService<DownloadService.Binder>() {
             )
     }
 
-    private fun publishForegroundState(force: Boolean, state: State) {
-        if (foregroundFailed) return
-        if (!force && currentTask == null) return
-        currentTask = currentTask!!.copy(lastState = state)
-        val notification = stateNotificationBuilder.downloadingNotificationContent(state)
-        if (notification == null) {
-            log("Invalid Download State: $state", "DownloadService", Log.ERROR)
-            return
-        }
+    private fun publishForegroundState(state: State) {
+        val active = currentTask ?: return
+        if (foregroundFailed || !active.job.isActive || state.packageName != active.task.packageName) return
+        val notification = stateNotificationBuilder.downloadingNotificationContent(state) ?: return
 
         val promoted = startForegroundSafe(
             id = Constants.NOTIFICATION_ID_DOWNLOADING,
@@ -406,28 +404,39 @@ class DownloadService : ConnectionService<DownloadService.Binder>() {
     }
 
     private fun handleDownload() {
-        if (currentTask != null) return
+        if (currentTask != null || foregroundFailed) return
+        if (tasks.isEmpty()) {
+            started = false
+            stopForegroundCompat()
+            stopSelf()
+            return
+        }
         if (!started) {
             started = true
             startServiceCompat()
         }
-        if (tasks.isEmpty()) {
-            if (started) started = false
-            stopForegroundCompat()
-            return
-        }
         val task = tasks.removeAt(0)
-        val connectionState = State.Connecting(task.packageName)
-        currentTask = CurrentTask(task, connectionState)
+        val connecting = State.Connecting(task.packageName)
+        val job = lifecycleScope.launch(start = CoroutineStart.LAZY) {
+            val target = Cache.getPartialReleaseFile(this@DownloadService, task.release.cacheFileName)
+            downloadFile(task, target)
+        }
+        currentTask = CurrentTask(task, job)
+        job.invokeOnCompletion {
+            lifecycleScope.launch {
+                if (currentTask?.job === job) {
+                    currentTask = null
+                    handleDownload()
+                }
+            }
+        }
         with(stateNotificationBuilder) {
             setWhen(System.currentTimeMillis())
             setContentIntent(createNotificationIntent(task.packageName))
         }
-        publishForegroundState(true, connectionState)
-        val partialReleaseFile = Cache.getPartialReleaseFile(this, task.release.cacheFileName)
-        val job = lifecycleScope.downloadFile(task, partialReleaseFile)
-        currentTask = currentTask?.copy(job = job)
-        updateCurrentState(State.Connecting(task.packageName))
+        updateCurrentState(connecting)
+        job.start()
+        publishForegroundState(connecting)
     }
 
     private fun createNotificationIntent(packageName: String): PendingIntent? =
@@ -437,63 +446,82 @@ class DownloadService : ConnectionService<DownloadService.Binder>() {
             .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .toPendingIntent(this)
 
-    private fun CoroutineScope.downloadFile(
-        task: Task,
-        target: File,
-    ) = launch {
-        try {
+    private suspend fun downloadFile(task: Task, target: File) {
+        val response = downloadWithRetries(task, target)
+        when (response) {
+            is NetworkResponse.Success -> {
+                val validation = withContext(Dispatchers.IO) {
+                    val validator = ReleaseFileValidator(this@DownloadService, task.packageName, task.release)
+                    validator.validate(target).also {
+                        if (it is ValidationResult.Invalid) {
+                            target.downloadValidatorFile().delete()
+                            target.delete()
+                        }
+                    }
+                }
+                if (validation is ValidationResult.Invalid) {
+                    updateCurrentState(State.Error(task.packageName))
+                    showErrorNotification(task, could_not_validate_FORMAT, validation.message)
+                    return
+                }
+
+                val published = withContext(Dispatchers.IO) {
+                    val releaseFile = Cache.getReleaseFile(this@DownloadService, task.release.cacheFileName)
+                    target.renameTo(releaseFile).also { if (it) target.downloadValidatorFile().delete() }
+                }
+                if (published) {
+                    publishSuccess(task)
+                } else {
+                    updateCurrentState(State.Error(task.packageName))
+                    showErrorNotification(task, could_not_download_FORMAT, getString(io_error_DESC))
+                }
+            }
+
+            is NetworkResponse.Error -> {
+                updateCurrentState(State.Error(task.packageName))
+                val description = when (response) {
+                    is NetworkResponse.Error.ConnectionTimeout -> getString(connection_error_DESC)
+                    is NetworkResponse.Error.Http ->
+                        getString(http_error_DESC, "HTTP ${response.statusCode}")
+
+                    is NetworkResponse.Error.IO -> getString(io_error_DESC)
+                    is NetworkResponse.Error.SocketTimeout -> getString(socket_error_DESC)
+                    is NetworkResponse.Error.Unknown -> getString(unknown_error_DESC)
+                }
+                showErrorNotification(task, could_not_download_FORMAT, description)
+            }
+        }
+    }
+
+    private suspend fun downloadWithRetries(task: Task, target: File): NetworkResponse {
+        var retries = 0
+        while (true) {
             val response = downloader.downloadToFile(
                 url = task.url,
                 target = target,
                 headers = { if (task.authentication.isNotEmpty()) authentication(task.authentication) },
+                resume = true,
             ) { read, total ->
-                yield()
-                updateCurrentState(State.Downloading(task.packageName, read, total))
-            }
-
-            when (response) {
-                is NetworkResponse.Success -> {
-                    val releaseValidator = ReleaseFileValidator(
-                        context = this@DownloadService,
-                        packageName = task.packageName,
-                        release = task.release,
-                    )
-                    val result = releaseValidator.validate(target)
-                    if (result is ValidationResult.Invalid) {
-                        target.delete()
-                        updateCurrentState(State.Error(task.packageName))
-                        showErrorNotification(task, could_not_validate_FORMAT, result.message)
-                        return@launch
-                    }
-                    val releaseFile = Cache.getReleaseFile(
-                        this@DownloadService,
-                        task.release.cacheFileName,
-                    )
-                    target.renameTo(releaseFile)
-                    publishSuccess(task)
-                }
-
-                is NetworkResponse.Error -> {
-                    updateCurrentState(State.Error(task.packageName))
-                    val description = when (response) {
-                        is NetworkResponse.Error.ConnectionTimeout -> getString(connection_error_DESC)
-
-                        is NetworkResponse.Error.Http -> {
-                            target.delete()
-                            getString(http_error_DESC, "HTTP ${response.statusCode}")
-                        }
-
-                        is NetworkResponse.Error.IO -> getString(io_error_DESC)
-                        is NetworkResponse.Error.SocketTimeout -> getString(socket_error_DESC)
-                        is NetworkResponse.Error.Unknown -> getString(unknown_error_DESC)
-                    }
-                    showErrorNotification(task, could_not_download_FORMAT, description)
+                withContext(Dispatchers.Main) {
+                    updateCurrentState(State.Downloading(task.packageName, read, total))
                 }
             }
-        } finally {
-            lock.withLock { currentTask = null }
-            handleDownload()
+            if (retries == MAX_RETRIES || !response.isTransient()) return response
+            val retryAfter = (response as? NetworkResponse.Error.Http)?.retryAfterMillis
+            if (retryAfter != null && retryAfter > MAX_RETRY_DELAY_MILLIS) return response
+            updateCurrentState(State.Connecting(task.packageName))
+            delay(retryAfter ?: (500L shl retries) + Random.nextLong(250))
+            retries++
         }
+    }
+
+    private fun NetworkResponse.isTransient(): Boolean = when (this) {
+        is NetworkResponse.Error.ConnectionTimeout, is NetworkResponse.Error.SocketTimeout -> true
+        is NetworkResponse.Error.Http -> statusCode in setOf(408, 429, 500, 502, 503, 504)
+        is NetworkResponse.Error.IO -> exception is SocketException || exception is EOFException ||
+            exception is ProtocolException || exception is UnknownHostException
+
+        else -> false
     }
 
     private fun updateCurrentState(state: State) {

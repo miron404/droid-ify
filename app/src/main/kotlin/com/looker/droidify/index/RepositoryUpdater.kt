@@ -10,7 +10,7 @@ import com.looker.droidify.model.Repository
 import com.looker.droidify.network.Downloader
 import com.looker.droidify.network.NetworkResponse
 import com.looker.droidify.network.header.authentication
-import com.looker.droidify.network.header.etag
+import com.looker.droidify.network.header.ifNoneMatch
 import com.looker.droidify.network.header.ifModifiedSince
 import com.looker.droidify.utility.common.SdkCheck
 import com.looker.droidify.utility.common.cache.Cache
@@ -179,7 +179,7 @@ object RepositoryUpdater {
             target = file,
             headers = {
                 ifModifiedSince(repository.lastModified)
-                etag(repository.entityTag)
+                ifNoneMatch(repository.entityTag)
                 authentication(repository.authentication)
             },
         ) { read, total ->

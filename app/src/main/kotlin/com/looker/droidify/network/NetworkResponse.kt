@@ -14,7 +14,7 @@ sealed interface NetworkResponse {
 
         data class Unknown(val exception: Exception) : Error
 
-        data class Http(val statusCode: Int) : Error
+        data class Http(val statusCode: Int, val retryAfterMillis: Long? = null) : Error
     }
 
     data class Success(

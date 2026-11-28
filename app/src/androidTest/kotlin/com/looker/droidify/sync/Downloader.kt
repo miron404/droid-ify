@@ -24,6 +24,7 @@ val FakeDownloader = object : Downloader {
         url: String,
         target: File,
         headers: Headers.Builder.() -> Unit,
+        resume: Boolean,
         block: ProgressListener?,
     ): NetworkResponse {
         return if (url.endsWith("fail")) {
