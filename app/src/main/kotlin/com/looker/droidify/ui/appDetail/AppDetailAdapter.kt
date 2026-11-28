@@ -2,7 +2,6 @@ package com.looker.droidify.ui.appDetail
 
 import android.annotation.SuppressLint
 import android.content.Context
-import androidx.core.os.ConfigurationCompat
 import android.content.pm.PermissionGroupInfo
 import android.content.pm.PermissionInfo
 import android.content.res.Resources
@@ -14,6 +13,7 @@ import android.net.Uri
 import android.os.Parcelable
 import android.text.SpannableStringBuilder
 import android.text.method.LinkMovementMethod
+import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.ReplacementSpan
 import android.text.style.TypefaceSpan
@@ -32,8 +32,10 @@ import androidx.annotation.StringRes
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
+import androidx.core.os.ConfigurationCompat
 import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
+import androidx.core.text.inSpans
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -896,8 +898,10 @@ class AppDetailAdapter(private val callbacks: Callbacks) :
 
         val reasons = antiFeatureReasons[productRepository.second.id].orEmpty()
         val languageTags = ConfigurationCompat.getLocales(context.resources.configuration).toLanguageTags()
-        val antiFeatures = (productRepository.first.antiFeatures + reasons.keys).distinct()
-            .joinToString(separator = "\n") { tag ->
+        val descriptionColor = context.getColorFromAttr(MaterialR.attr.colorOnSurfaceVariant)
+        val antiFeatures = buildSpannedString {
+            (productRepository.first.antiFeatures + reasons.keys).distinct().forEachIndexed { index, tag ->
+                if (index > 0) append("\n\n")
                 val label = when (tag) {
                     "Ads" -> context.getString(stringRes.has_advertising)
                     "ApplicationDebuggable" -> context.getString(stringRes.compiled_for_debugging)
@@ -917,16 +921,15 @@ class AppDetailAdapter(private val callbacks: Callbacks) :
                     "TetheredNet" -> context.getString(stringRes.has_tethered_network)
                     else -> context.getString(stringRes.unknown_FORMAT, tag)
                 }
-                val reason = reasons[tag]?.localizedAntiFeatureReason(languageTags)
-                buildString {
-                    append("\u2022 ")
-                    append(label)
-                    if (reason != null) {
-                        append("\n  ")
-                        append(reason.replace("\n", "\n  "))
+                bold { append(label) }
+                reasons[tag]?.localizedAntiFeatureReason(languageTags)?.let { reason ->
+                    append('\n')
+                    inSpans(ForegroundColorSpan(descriptionColor), RelativeSizeSpan(0.93f)) {
+                        append(reason)
                     }
                 }
             }
+        }
         if (antiFeatures.isNotEmpty()) {
             items += Item.SectionItem(SectionType.ANTI_FEATURES)
             items += Item.TextItem(TextType.ANTI_FEATURES, antiFeatures)
