@@ -86,10 +86,10 @@ class EntrySyncableTest {
                 url = "entry.jar",
             )
             measureTimeMillis {
-                file.toJarScope<Entry>().use {
-                    val output = json()
+                file.toJarScope<Entry>().use { jar ->
+                    val output = jar.json()
                     val jarFingerprint =
-                        fingerprint ?: invalid("Jar entry does not contain a fingerprint")
+                        jar.fingerprint ?: invalid("Jar entry does not contain a fingerprint")
 
                     if (repo.fingerprint != null && !repo.fingerprint!!.assert(jarFingerprint)) {
                         invalid("Expected fingerprint: ${repo.fingerprint}, Actual fingerprint: $jarFingerprint")
