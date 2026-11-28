@@ -1,6 +1,7 @@
 package com.looker.droidify.index
 
 import android.content.Context
+import android.util.Log
 import androidx.core.net.toUri
 import com.looker.droidify.data.model.fingerprint
 import com.looker.droidify.database.Database
@@ -12,12 +13,14 @@ import com.looker.droidify.network.NetworkResponse
 import com.looker.droidify.network.header.authentication
 import com.looker.droidify.network.header.ifNoneMatch
 import com.looker.droidify.network.header.ifModifiedSince
+import com.looker.droidify.sync.v2.AntiFeatureIndex
 import com.looker.droidify.utility.common.SdkCheck
 import com.looker.droidify.utility.common.cache.Cache
 import com.looker.droidify.utility.common.extension.toFormattedString
 import com.looker.droidify.utility.common.result.Result
 import com.looker.droidify.utility.extension.android.Android
 import com.looker.droidify.utility.getProgress
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
@@ -97,14 +100,31 @@ object RepositoryUpdater {
         unstable: Boolean,
         excludedKeywords: Set<String>,
         callback: (Stage, Long, Long?) -> Unit,
-    ) = update(
-        context = context,
-        repository = repository,
-        unstable = unstable,
-        excludedKeywords = excludedKeywords,
-        indexTypes = listOf(IndexType.INDEX_V1),
-        callback = callback,
-    )
+    ): Result<Boolean> = withContext(Dispatchers.IO) {
+        val result = update(
+            context = context,
+            repository = repository,
+            unstable = unstable,
+            excludedKeywords = excludedKeywords,
+            indexTypes = listOf(IndexType.INDEX_V1),
+            callback = callback,
+        )
+        if (result is Result.Success) {
+            val verified = Database.RepositoryAdapter.get(repository.id)
+            if (verified != null && verified.address == repository.address && verified.enabled) {
+                try {
+                    AntiFeatureIndex.sync(context, downloader, verified) { read, total ->
+                        callback(Stage.DOWNLOAD, read.value, total?.value)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("RepositoryUpdater", "Could not refresh anti-feature details", e)
+                }
+            }
+        }
+        result
+    }
 
     private suspend fun update(
         context: Context,
@@ -173,17 +193,22 @@ object RepositoryUpdater {
         callback: (Stage, Long, Long?) -> Unit,
     ): Result<IndexFile> = withContext(Dispatchers.IO) {
         val file = Cache.getTemporaryFile(context)
-        val result = downloader.downloadToFile(
-            url = repository.address.toUri().buildUpon()
-                .appendPath(indexType.jarName).build().toString(),
-            target = file,
-            headers = {
-                ifModifiedSince(repository.lastModified)
-                ifNoneMatch(repository.entityTag)
-                authentication(repository.authentication)
-            },
-        ) { read, total ->
-            callback(Stage.DOWNLOAD, read.value, total?.value)
+        val result = try {
+            downloader.downloadToFile(
+                url = repository.address.toUri().buildUpon()
+                    .appendPath(indexType.jarName).build().toString(),
+                target = file,
+                headers = {
+                    ifModifiedSince(repository.lastModified)
+                    ifNoneMatch(repository.entityTag)
+                    authentication(repository.authentication)
+                },
+            ) { read, total ->
+                callback(Stage.DOWNLOAD, read.value, total?.value)
+            }
+        } catch (e: CancellationException) {
+            file.delete()
+            throw e
         }
 
         when (result) {

@@ -84,6 +84,7 @@ object Cache {
 
     private val DirectoryExpiration = mapOf(
         IMAGES_DIR to 7.days,
+        INDEX_DIR to 30.days,
         PARTIAL_DIR to 1.days,
         RELEASE_DIR to 1.days,
         TEMP_DIR to 1.hours,

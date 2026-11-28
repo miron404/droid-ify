@@ -24,17 +24,22 @@ import com.looker.droidify.installer.model.InstallState
 import com.looker.droidify.model.InstalledItem
 import com.looker.droidify.model.Product
 import com.looker.droidify.model.Repository
+import com.looker.droidify.sync.v2.AntiFeatureIndex
+import com.looker.droidify.sync.v2.model.AntiFeatureReason
 import com.looker.droidify.utility.common.extension.asStateFlow
 import com.looker.droidify.utility.extension.combine
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
 @HiltViewModel
 class AppDetailViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val installer: InstallManager,
     private val settingsRepository: SettingsRepository,
     customButtonRepository: CustomButtonRepository,
@@ -55,7 +60,7 @@ class AppDetailViewModel @Inject constructor(
     val customButtons: StateFlow<List<CustomButton>> = customButtonRepository.buttons
         .asStateFlow(emptyList())
 
-    val state =
+    private val appState =
         combine(
             Database.ProductAdapter.getStream(packageName),
             Database.RepositoryAdapter.getAllStream(),
@@ -80,7 +85,20 @@ class AppDetailViewModel @Inject constructor(
                 isSelf = packageName == BuildConfig.APPLICATION_ID,
                 addressIfUnavailable = suggestedAddress,
             )
-        }.asStateFlow(AppDetailUiState())
+        }
+
+    val state = combine(appState, AntiFeatureIndex.revision) { state, _ ->
+        val reasons = buildMap {
+            for (product in state.products) {
+                val release = product.displayRelease ?: continue
+                val repository = state.repos.first { it.id == product.repositoryId }
+                val byHash = AntiFeatureIndex.forPackage(context, repository, packageName)
+                val details = byHash[release.hash.lowercase()].orEmpty()
+                if (details.isNotEmpty()) put(repository.id, details)
+            }
+        }
+        state.copy(antiFeatureReasons = reasons)
+    }.asStateFlow(AppDetailUiState())
 
     fun shizukuState(context: Context): ShizukuState? {
         val isSelected =
@@ -169,4 +187,5 @@ data class AppDetailUiState(
     val isFavourite: Boolean = false,
     val allowIncompatibleVersions: Boolean = false,
     val addressIfUnavailable: String? = null,
+    val antiFeatureReasons: Map<Long, Map<String, AntiFeatureReason>> = emptyMap(),
 )

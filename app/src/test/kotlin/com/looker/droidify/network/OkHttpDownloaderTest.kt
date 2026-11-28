@@ -2,13 +2,21 @@ package com.looker.droidify.network
 
 import com.looker.droidify.network.header.authentication
 import com.looker.droidify.network.header.ifModifiedSince
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.runTest
 import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
+import okhttp3.Response
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -38,6 +46,8 @@ class OkHttpDownloaderTest {
                     "/notfound" -> MockResponse(code = 404)
                     "/notmodified" -> MockResponse(code = 304)
                     "/authenticate" -> MockResponse(code = 401)
+                    "/stalled" -> MockResponse.Builder().body("stalled")
+                        .bodyDelay(4, TimeUnit.SECONDS).build()
                     "/partial" -> MockResponse.Builder().code(206)
                         .addHeader("Content-Range", "bytes 3-6/7")
                         .addHeader("ETag", "\"release\"")
@@ -193,6 +203,32 @@ class OkHttpDownloaderTest {
             assertEquals(304, assertIs<NetworkResponse.Success>(response).statusCode)
             assertEquals("suc", file.readText())
         }
+    }
+
+    @Test
+    fun `cancellation closes a stalled body before the read timeout`() = runBlocking {
+        val headersReceived = CompletableDeferred<Unit>()
+        val stalledClient = client.newBuilder()
+            .readTimeout(10, TimeUnit.SECONDS)
+            .eventListener(object : EventListener() {
+                override fun responseHeadersEnd(call: Call, response: Response) {
+                    headersReceived.complete(Unit)
+                }
+            })
+            .build()
+        val file = File.createTempFile("download", ".apk")
+        try {
+            val job = launch {
+                OkHttpDownloader(stalledClient, Dispatchers.IO).downloadToFile(url("/stalled"), file)
+            }
+            withTimeout(2_000) {
+                headersReceived.await()
+                job.cancelAndJoin()
+            }
+        } finally {
+            file.delete()
+        }
+        Unit
     }
 
     private suspend fun partialFile(path: String, test: suspend (File) -> Unit) {

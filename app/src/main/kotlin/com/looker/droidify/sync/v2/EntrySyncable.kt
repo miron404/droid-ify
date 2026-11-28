@@ -1,25 +1,27 @@
 package com.looker.droidify.sync.v2
 
 import android.content.Context
-import android.util.Log
 import com.looker.droidify.data.model.Repo
 import com.looker.droidify.network.Downloader
+import com.looker.droidify.network.ProgressListener
+import com.looker.droidify.network.header.authentication
 import com.looker.droidify.network.percentBy
-import com.looker.droidify.network.validation.invalid
 import com.looker.droidify.sync.JsonParser
 import com.looker.droidify.sync.SyncState
 import com.looker.droidify.sync.Syncable
-import com.looker.droidify.sync.common.ENTRY_V2_NAME
 import com.looker.droidify.sync.common.INDEX_V2_NAME
-import com.looker.droidify.sync.common.downloadIndex
-import com.looker.droidify.sync.toJarScope
 import com.looker.droidify.sync.v2.model.Entry
 import com.looker.droidify.sync.v2.model.IndexV2
 import com.looker.droidify.sync.v2.model.IndexV2Merger
 import com.looker.droidify.utility.common.cache.Cache
+import java.io.File
+import java.io.IOException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.decodeFromStream
 
 class EntrySyncable(
     private val context: Context,
@@ -27,113 +29,66 @@ class EntrySyncable(
     private val dispatcher: CoroutineDispatcher,
 ) : Syncable<Entry> {
     @OptIn(ExperimentalSerializationApi::class)
-    override suspend fun sync(
-        repo: Repo,
-        block: (SyncState) -> Unit,
-    ) = withContext(dispatcher) {
+    override suspend fun sync(repo: Repo, block: (SyncState) -> Unit) = withContext(dispatcher) {
+        val indexFile = Cache.getIndexFile(context, "repo_${repo.id}_$INDEX_V2_NAME")
+        val payload = File.createTempFile("index_v2_", ".tmp", indexFile.parentFile)
+        val candidate = File.createTempFile("index_v2_", ".tmp", indexFile.parentFile)
+        val onProgress: ProgressListener = { bytes, total ->
+            block(SyncState.IndexDownload.Progress(repo.id, bytes percentBy total))
+        }
+        val downloads = VerifiedV2Downloads(downloader, repo.address) {
+            authentication(repo.authentication)
+        }
+
         try {
-            val jar = downloader.downloadIndex(
-                context = context,
-                repo = repo,
-                url = repo.address.removeSuffix("/") + "/$ENTRY_V2_NAME",
-                fileName = ENTRY_V2_NAME,
-                onProgress = { bytes, total ->
-                    val percent = (bytes percentBy total)
-                    block(SyncState.IndexDownload.Progress(repo.id, percent))
-                },
-            )
-            if (jar.length() == 0L) {
-                block(
-                    SyncState.IndexDownload.Failure(
-                        repo.id,
-                        IllegalStateException("Empty entry v2 jar"),
-                    ),
-                )
-                return@withContext
-            } else {
-                block(SyncState.IndexDownload.Success(repo.id))
+            val signed = checkNotNull(downloads.entry(payload, repo.fingerprint, onProgress = onProgress))
+            block(SyncState.IndexDownload.Success(repo.id))
+            block(SyncState.JarParsing.Success(repo.id, signed.fingerprint))
+            val entry = signed.entry
+            val timestamp = repo.versionInfo?.timestamp
+            if (timestamp != null && timestamp > entry.timestamp) {
+                throw IOException("Repository v2 index is older than the current version")
             }
-            val (fingerprint, entry) = try {
-                with(jar.toJarScope<Entry>()) {
-                    val output = json()
-                    val jarFingerprint = fingerprint
-                        ?: invalid("Jar entry does not contain a fingerprint")
+            if (timestamp == entry.timestamp) {
+                block(SyncState.JsonParsing.Success(repo.id, signed.fingerprint, null))
+                return@withContext
+            }
 
-                    if (repo.fingerprint != null && !repo.fingerprint.assert(jarFingerprint)) {
-                        invalid("Expected fingerprint: ${repo.fingerprint}, Actual fingerprint: $jarFingerprint")
+            val diff = timestamp?.let { entry.diffs[it] }?.takeIf {
+                it.size < entry.index.size && indexFile.isFile && indexFile.lastModified() == timestamp
+            }
+            val patched = if (diff != null) {
+                try {
+                    downloads.download(diff, payload, onProgress)
+                    indexFile.copyTo(candidate, overwrite = true)
+                    IndexV2Merger(candidate).use { merger ->
+                        payload.inputStream().buffered().use(merger::processDiff)
                     }
-
-                    (repo.fingerprint ?: jarFingerprint) to output
-                }
-            } catch (t: Throwable) {
-                block(SyncState.JarParsing.Failure(repo.id, t))
-                return@withContext
-            } finally {
-                jar.delete()
-            }
-            block(SyncState.JarParsing.Success(repo.id, fingerprint))
-            val diffRef = entry.getDiff(repo.versionInfo?.timestamp)
-            if (diffRef == null) {
-                block(SyncState.JsonParsing.Success(repo.id, fingerprint, null))
-                return@withContext
-            }
-            val indexPath = repo.address.removeSuffix("/") + diffRef.name
-            val indexFile = Cache.getIndexFile(context, "repo_${repo.id}_$INDEX_V2_NAME")
-            val indexV2 = if (diffRef != entry.index && indexFile.exists()) {
-                val diffFile = downloader.downloadIndex(
-                    context = context,
-                    repo = repo,
-                    url = indexPath,
-                    fileName = "diff_${repo.versionInfo?.timestamp}.json",
-                    diff = true,
-                    onProgress = { bytes, total ->
-                        val percent = (bytes percentBy total)
-                        block(SyncState.IndexDownload.Progress(repo.id, percent))
-                    },
-                )
-                try {
-                    indexFile
-                        .takeIf { it.exists() && it.length() > 0 }
-                        ?.let { indexFile ->
-                            IndexV2Merger(indexFile).use { merger ->
-                                merger.processDiff(
-                                    diffFile.inputStream(),
-                                ).let {
-                                    Log.d(
-                                        "EntrySyncable",
-                                        "merged diff file $diffFile, success = $it, indexFile = $indexFile.",
-                                    )
-                                }
-                            }
-                            JsonParser.decodeFromString<IndexV2>(
-                                indexFile.readBytes().decodeToString(),
-                            )
-                        }
-                } catch (t: Throwable) {
-                    block(SyncState.JsonParsing.Failure(repo.id, t))
-                    return@withContext
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    false
                 }
             } else {
-                val newIndexFile = downloader.downloadIndex(
-                    context = context,
-                    repo = repo,
-                    url = indexPath,
-                    fileName = INDEX_V2_NAME,
-                    onProgress = { bytes, total ->
-                        val percent = (bytes percentBy total)
-                        block(SyncState.IndexDownload.Progress(repo.id, percent))
-                    },
-                )
-                try {
-                    JsonParser.decodeFromString<IndexV2>(newIndexFile.readBytes().decodeToString())
-                } catch (t: Throwable) {
-                    block(SyncState.JsonParsing.Failure(repo.id, t))
-                    return@withContext
-                }
+                false
             }
-            block(SyncState.JsonParsing.Success(repo.id, fingerprint, indexV2))
-        } catch (t: Throwable) {
-            block(SyncState.IndexDownload.Failure(repo.id, t))
+            if (!patched) downloads.download(entry.index, candidate, onProgress)
+            val index = candidate.inputStream().buffered().use { JsonParser.decodeFromStream<IndexV2>(it) }
+            if (index.repo.timestamp != entry.timestamp) {
+                throw IOException("Repository index timestamp does not match the signed entry")
+            }
+            ensureActive()
+            if (!candidate.setLastModified(entry.timestamp) || !candidate.renameTo(indexFile)) {
+                throw IOException("Could not publish the verified repository index")
+            }
+            block(SyncState.JsonParsing.Success(repo.id, signed.fingerprint, index))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            block(SyncState.IndexDownload.Failure(repo.id, e))
+        } finally {
+            payload.delete()
+            candidate.delete()
         }
     }
 }

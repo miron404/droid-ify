@@ -32,3 +32,20 @@ private fun <T> Map<String, T>.getOrStartsWith(s: String): T? = get(s) ?: run {
     }
     return null
 }
+
+internal fun AntiFeatureReason.localizedAntiFeatureReason(languageTags: String): String? {
+    val translations = entries.filter { it.value.isNotBlank() }
+    for (languageTag in languageTags.split(',')) {
+        val exact = translations.firstOrNull { it.key.equals(languageTag, ignoreCase = true) }
+        if (exact != null) return exact.value
+
+        val language = languageTag.substringBefore('-')
+        val sameLanguage = translations.firstOrNull {
+            it.key.substringBefore('-').equals(language, ignoreCase = true)
+        }
+        if (sameLanguage != null) return sameLanguage.value
+    }
+    return translations.firstOrNull { it.key.equals("en-US", ignoreCase = true) }?.value
+        ?: translations.firstOrNull { it.key.equals("en", ignoreCase = true) }?.value
+        ?: translations.firstOrNull()?.value
+}

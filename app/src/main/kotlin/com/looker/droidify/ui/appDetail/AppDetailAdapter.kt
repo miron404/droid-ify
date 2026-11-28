@@ -2,6 +2,7 @@ package com.looker.droidify.ui.appDetail
 
 import android.annotation.SuppressLint
 import android.content.Context
+import androidx.core.os.ConfigurationCompat
 import android.content.pm.PermissionGroupInfo
 import android.content.pm.PermissionInfo
 import android.content.res.Resources
@@ -59,6 +60,8 @@ import com.looker.droidify.model.Repository
 import com.looker.droidify.model.findSuggested
 import com.looker.droidify.network.DataSize
 import com.looker.droidify.network.percentBy
+import com.looker.droidify.sync.v2.model.AntiFeatureReason
+import com.looker.droidify.sync.v2.model.localizedAntiFeatureReason
 import com.looker.droidify.utility.PackageItemResolver
 import com.looker.droidify.utility.common.extension.authentication
 import com.looker.droidify.utility.common.extension.copyToClipboard
@@ -740,6 +743,7 @@ class AppDetailAdapter(private val callbacks: Callbacks) :
         installedItem: InstalledItem?,
         isFavourite: Boolean,
         allowIncompatibleVersion: Boolean,
+        antiFeatureReasons: Map<Long, Map<String, AntiFeatureReason>> = emptyMap(),
     ) {
         items.clear()
         val productRepository = products.findSuggested(installedItem) ?: run {
@@ -890,27 +894,39 @@ class AppDetailAdapter(private val callbacks: Callbacks) :
             }
         }
 
-        val antiFeatures = productRepository.first.antiFeatures.map {
-            when (it) {
-                "Ads" -> context.getString(stringRes.has_advertising)
-                "ApplicationDebuggable" -> context.getString(stringRes.compiled_for_debugging)
-                "DisabledAlgorithm" -> context.getString(stringRes.signed_using_unsafe_algorithm)
-                "KnownVuln" -> context.getString(stringRes.has_security_vulnerabilities)
-                "NoSourceSince" -> context.getString(stringRes.source_code_no_longer_available)
-                "NonFreeAdd" -> context.getString(stringRes.promotes_non_free_software)
-                "NonFreeAssets" -> context.getString(stringRes.contains_non_free_media)
-                "NonFreeDep" -> context.getString(stringRes.has_non_free_dependencies)
-                "NonFreeNet" -> context.getString(stringRes.promotes_non_free_network_services)
-                "NSFW" -> context.getString(stringRes.contains_nsfw)
-                "Tracking" -> context.getString(stringRes.tracks_or_reports_your_activity)
-                "UpstreamNonFree" -> context.getString(stringRes.upstream_source_code_is_not_free)
-                // special tag (https://floss.social/@IzzyOnDroid/110815951568369581)
-                // apps include non-free libraries
-                "NonFreeComp" -> context.getString(stringRes.has_non_free_components)
-                "TetheredNet" -> context.getString(stringRes.has_tethered_network)
-                else -> context.getString(stringRes.unknown_FORMAT, it)
+        val reasons = antiFeatureReasons[productRepository.second.id].orEmpty()
+        val languageTags = ConfigurationCompat.getLocales(context.resources.configuration).toLanguageTags()
+        val antiFeatures = (productRepository.first.antiFeatures + reasons.keys).distinct()
+            .joinToString(separator = "\n") { tag ->
+                val label = when (tag) {
+                    "Ads" -> context.getString(stringRes.has_advertising)
+                    "ApplicationDebuggable" -> context.getString(stringRes.compiled_for_debugging)
+                    "DisabledAlgorithm" -> context.getString(stringRes.signed_using_unsafe_algorithm)
+                    "KnownVuln" -> context.getString(stringRes.has_security_vulnerabilities)
+                    "NoSourceSince" -> context.getString(stringRes.source_code_no_longer_available)
+                    "NonFreeAdd" -> context.getString(stringRes.promotes_non_free_software)
+                    "NonFreeAssets" -> context.getString(stringRes.contains_non_free_media)
+                    "NonFreeDep" -> context.getString(stringRes.has_non_free_dependencies)
+                    "NonFreeNet" -> context.getString(stringRes.promotes_non_free_network_services)
+                    "NSFW" -> context.getString(stringRes.contains_nsfw)
+                    "Tracking" -> context.getString(stringRes.tracks_or_reports_your_activity)
+                    "UpstreamNonFree" -> context.getString(stringRes.upstream_source_code_is_not_free)
+                    // special tag (https://floss.social/@IzzyOnDroid/110815951568369581)
+                    // apps include non-free libraries
+                    "NonFreeComp" -> context.getString(stringRes.has_non_free_components)
+                    "TetheredNet" -> context.getString(stringRes.has_tethered_network)
+                    else -> context.getString(stringRes.unknown_FORMAT, tag)
+                }
+                val reason = reasons[tag]?.localizedAntiFeatureReason(languageTags)
+                buildString {
+                    append("\u2022 ")
+                    append(label)
+                    if (reason != null) {
+                        append("\n  ")
+                        append(reason.replace("\n", "\n  "))
+                    }
+                }
             }
-        }.joinToString(separator = "\n") { "\u2022 $it" }
         if (antiFeatures.isNotEmpty()) {
             items += Item.SectionItem(SectionType.ANTI_FEATURES)
             items += Item.TextItem(TextType.ANTI_FEATURES, antiFeatures)

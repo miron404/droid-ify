@@ -5,6 +5,7 @@ import com.looker.droidify.data.model.fingerprint
 import com.looker.droidify.sync.v1.model.IndexV1
 import com.looker.droidify.sync.v2.model.Entry
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.decodeFromStream
@@ -12,7 +13,7 @@ import java.io.File
 import java.util.jar.JarEntry
 import java.util.jar.JarFile
 
-interface JarScope<out T> {
+interface JarScope<out T> : AutoCloseable {
     val fingerprint: Fingerprint?
     suspend fun json(): T
 }
@@ -39,10 +40,18 @@ inline fun <reified T> File.toJarScope(): JarScope<T> = object : JarScope<T> {
             return internalFingerprint
         }
 
+    override fun close() = jarFile.close()
+
     override suspend fun json(): T = withContext(Dispatchers.IO) {
         try {
             jarFile.getInputStream(entry).use { stream ->
-                JsonParser.decodeFromStream(stream)
+                val result = JsonParser.decodeFromStream<T>(stream)
+                // The JAR verifier publishes the signer after the whole member is read.
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (stream.read(buffer) != -1) {
+                    ensureActive()
+                }
+                result
             }
         } finally {
             if (!isFingerprintSet) {
