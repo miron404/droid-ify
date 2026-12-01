@@ -15,18 +15,20 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.looker.droidify.databinding.RepositoryPageBinding
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.model.Repository
 import com.looker.droidify.ui.Message
 import com.looker.droidify.ui.MessageDialog
 import com.looker.droidify.ui.ScreenFragment
 import com.looker.droidify.utility.common.extension.getColorFromAttr
 import com.looker.droidify.utility.common.extension.systemBarsPadding
+import com.looker.droidify.utility.common.formatDate
 import com.looker.droidify.utility.extension.mainActivity
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import com.google.android.material.R as MaterialR
 import com.looker.droidify.R.string as stringRes
 
@@ -61,7 +63,7 @@ class RepositoryFragment() : ScreenFragment() {
         viewLifecycleOwner.lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 viewModel.state.collectLatest {
-                    setupView(it.repo, it.appCount)
+                    setupView(it.repo, it.appCount, it.dateFormat)
                 }
             }
         }
@@ -75,7 +77,7 @@ class RepositoryFragment() : ScreenFragment() {
         viewModel.unbindService(requireContext())
     }
 
-    private fun setupView(repository: Repository?, appCount: Int) {
+    private fun setupView(repository: Repository?, appCount: Int, dateFormat: DateFormatOption) {
         with(binding) {
             address.title.setText(stringRes.address)
             if (repository == null) {
@@ -95,21 +97,7 @@ class RepositoryFragment() : ScreenFragment() {
                 repoDescription.text.text = repository.description.replace('\n', ' ').trim()
 
                 recentlyUpdated.title.setText(stringRes.recently_updated)
-                recentlyUpdated.text.text = run {
-                    val lastUpdated = repository.updated
-                    if (lastUpdated > 0L) {
-                        val date = Date(repository.updated)
-                        val format =
-                            if (DateUtils.isToday(date.time)) {
-                                DateUtils.FORMAT_SHOW_TIME
-                            } else {
-                                DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_DATE
-                            }
-                        DateUtils.formatDateTime(requireContext(), date.time, format)
-                    } else {
-                        getString(stringRes.unknown)
-                    }
-                }
+                recentlyUpdated.text.text = formatLastUpdated(repository.updated, dateFormat)
 
                 numberOfApps.title.setText(stringRes.number_of_applications)
                 numberOfApps.text.text = appCount.toString()
@@ -157,6 +145,22 @@ class RepositoryFragment() : ScreenFragment() {
                 ).show(childFragmentManager)
             }
         }
+    }
+
+    private fun formatLastUpdated(timestamp: Long, dateFormat: DateFormatOption): String {
+        if (timestamp <= 0L) return getString(stringRes.unknown)
+
+        val context = requireContext()
+        val timeFlag = DateUtils.FORMAT_SHOW_TIME
+        if (DateUtils.isToday(timestamp)) {
+            return DateUtils.formatDateTime(context, timestamp, timeFlag)
+        }
+        if (dateFormat == DateFormatOption.DEFAULT) {
+            return DateUtils.formatDateTime(context, timestamp, timeFlag or DateUtils.FORMAT_SHOW_DATE)
+        }
+        val date = formatDate(timestamp, dateFormat, TimeZone.getDefault())
+        val time = DateUtils.formatDateTime(context, timestamp, timeFlag)
+        return "$date $time"
     }
 
     internal fun onDeleteConfirm() {

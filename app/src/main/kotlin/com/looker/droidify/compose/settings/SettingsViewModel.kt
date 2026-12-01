@@ -19,6 +19,7 @@ import com.looker.droidify.datastore.Settings
 import com.looker.droidify.datastore.SettingsRepository
 import com.looker.droidify.datastore.model.AutoSync
 import com.looker.droidify.datastore.model.CustomButton
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.datastore.model.InstallerType
 import com.looker.droidify.datastore.model.LegacyInstallerComponent
 import com.looker.droidify.datastore.model.ProxyType
@@ -77,6 +78,12 @@ class SettingsViewModel @Inject constructor(
             val appLocale = LocaleListCompat.create(Locale.forLanguageTag(language))
             AppCompatDelegate.setApplicationLocales(appLocale)
             settingsRepository.setLanguage(language)
+        }
+    }
+
+    fun setDateFormat(dateFormat: DateFormatOption) {
+        viewModelScope.launch {
+            settingsRepository.setDateFormat(dateFormat)
         }
     }
 

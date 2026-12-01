@@ -2,6 +2,7 @@ package com.looker.droidify.datastore
 
 import android.net.Uri
 import com.looker.droidify.datastore.model.AutoSync
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.datastore.model.InstallerType
 import com.looker.droidify.datastore.model.LegacyInstallerComponent
 import com.looker.droidify.datastore.model.ProxyType
@@ -24,6 +25,8 @@ interface SettingsRepository {
     suspend fun import(target: Uri)
 
     suspend fun setLanguage(language: String)
+
+    suspend fun setDateFormat(dateFormat: DateFormatOption)
 
     suspend fun enableIncompatibleVersion(enable: Boolean)
 

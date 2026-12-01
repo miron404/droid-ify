@@ -37,6 +37,7 @@ import com.looker.droidify.compose.settings.components.SwitchSettingItem
 import com.looker.droidify.compose.settings.components.TextInputSettingItem
 import com.looker.droidify.compose.settings.components.WarningBanner
 import com.looker.droidify.datastore.model.AutoSync
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.datastore.model.InstallerType
 import com.looker.droidify.datastore.model.LegacyInstallerComponent
 import com.looker.droidify.datastore.model.ProxyType
@@ -44,6 +45,7 @@ import com.looker.droidify.datastore.model.Theme
 import com.looker.droidify.utility.common.SdkCheck
 import com.looker.droidify.utility.common.extension.getPackageInfoCompat
 import com.looker.droidify.utility.common.extension.openLink
+import com.looker.droidify.utility.common.formatDate
 import com.looker.droidify.utility.common.isIgnoreBatteryEnabled
 import com.looker.droidify.utility.common.requestBatteryFreedom
 import java.util.*
@@ -53,6 +55,7 @@ private const val BACKUP_MIME_TYPE = "application/json"
 private const val SETTINGS_BACKUP_NAME = "droidify_settings"
 private const val REPO_BACKUP_NAME = "droidify_repos"
 private const val CUSTOM_BUTTONS_BACKUP_NAME = "custom_buttons"
+private const val DATE_FORMAT_EXAMPLE_TIMESTAMP = 1_795_392_000_000L // 2026-11-23 UTC
 
 private const val FOXY_DROID_TITLE = "FoxyDroid"
 private const val FOXY_DROID_URL = "https://github.com/kitsunyan/foxy-droid"
@@ -149,6 +152,23 @@ fun SettingsScreen(
                 LanguageSetting(
                     selectedLanguage = settings.language,
                     onLanguageSelected = viewModel::setLanguage,
+                )
+            }
+
+            item {
+                SelectionSettingItem(
+                    title = stringResource(R.string.prefs_date_format_title),
+                    selectedValue = settings.dateFormat,
+                    values = DateFormatOption.entries,
+                    onValueSelected = viewModel::setDateFormat,
+                    valueToString = { dateFormat ->
+                        val example = formatDate(DATE_FORMAT_EXAMPLE_TIMESTAMP, dateFormat)
+                        if (dateFormat == DateFormatOption.DEFAULT) {
+                            stringResource(R.string.prefs_date_format_default, example)
+                        } else {
+                            example
+                        }
+                    },
                 )
             }
 

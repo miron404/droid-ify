@@ -3,6 +3,7 @@ package com.looker.droidify.datastore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.cash.turbine.test
 import com.looker.droidify.datastore.model.AutoSync
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.datastore.model.SortOrder
 import com.looker.droidify.datastore.model.Theme
 import com.looker.droidify.utility.common.Exporter
@@ -51,6 +52,7 @@ class PreferenceSettingsRepositoryTest {
     fun `getInitial returns default settings`() = runTest {
         val settings = repository.getInitial()
         assertEquals("system", settings.language)
+        assertEquals(DateFormatOption.DEFAULT, settings.dateFormat)
         assertEquals(Theme.SYSTEM, settings.theme)
         assertEquals(AutoSync.WIFI_ONLY, settings.autoSync)
         assertEquals(SortOrder.UPDATED, settings.sortOrder)
@@ -69,6 +71,19 @@ class PreferenceSettingsRepositoryTest {
         repository.setLanguage("de")
         val settings = repository.getInitial()
         assertEquals("de", settings.language)
+    }
+
+    @Test
+    fun `setDateFormat emits the selected format and allows resetting it`() = runTest {
+        repository.get { dateFormat }.test {
+            assertEquals(DateFormatOption.DEFAULT, awaitItem())
+
+            repository.setDateFormat(DateFormatOption.DAY_MONTH_YEAR)
+            assertEquals(DateFormatOption.DAY_MONTH_YEAR, awaitItem())
+
+            repository.setDateFormat(DateFormatOption.DEFAULT)
+            assertEquals(DateFormatOption.DEFAULT, awaitItem())
+        }
     }
 
     @Test

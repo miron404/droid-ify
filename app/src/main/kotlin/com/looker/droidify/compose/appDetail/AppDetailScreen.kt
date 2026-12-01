@@ -57,6 +57,7 @@ import com.looker.droidify.data.model.FilePath
 import com.looker.droidify.data.model.Package
 import com.looker.droidify.data.model.Repo
 import com.looker.droidify.datastore.model.CustomButton
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.utility.text.toAnnotatedString
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,6 +68,7 @@ fun AppDetailScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val customButtons by viewModel.customButtons.collectAsStateWithLifecycle()
+    val dateFormat by viewModel.dateFormat.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
 
     Scaffold(
@@ -110,6 +112,7 @@ fun AppDetailScreen(
                     app = (state as AppDetailState.Success).app,
                     packages = (state as AppDetailState.Success).packages,
                     customButtons = customButtons,
+                    dateFormat = dateFormat,
                     onCustomButtonClick = { url ->
                         try {
                             uriHandler.openUri(url)
@@ -128,6 +131,7 @@ private fun AppDetail(
     app: App,
     packages: List<Pair<Package, Repo>>,
     customButtons: List<CustomButton>,
+    dateFormat: DateFormatOption,
     onCustomButtonClick: (url: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -202,6 +206,7 @@ private fun AppDetail(
             PackageItem(
                 item = pkg,
                 repo = repo,
+                dateFormat = dateFormat,
                 onClick = {},
                 onLongClick = {},
                 backgroundColor = if (isSuggested) {

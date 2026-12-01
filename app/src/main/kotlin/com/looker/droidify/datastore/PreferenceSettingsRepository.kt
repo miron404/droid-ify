@@ -13,6 +13,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.looker.droidify.datastore.model.AutoSync
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.datastore.model.InstallerType
 import com.looker.droidify.datastore.model.LegacyInstallerComponent
 import com.looker.droidify.datastore.model.ProxyPreference
@@ -69,6 +70,9 @@ class PreferenceSettingsRepository(
 
     override suspend fun setLanguage(language: String) =
         LANGUAGE.update(language)
+
+    override suspend fun setDateFormat(dateFormat: DateFormatOption) =
+        DATE_FORMAT.update(dateFormat.name)
 
     override suspend fun enableIncompatibleVersion(enable: Boolean) =
         INCOMPATIBLE_VERSIONS.update(enable)
@@ -247,6 +251,7 @@ class PreferenceSettingsRepository(
         }
 
         val language = preferences[LANGUAGE] ?: "system"
+        val dateFormat = preferences[DATE_FORMAT]
         val incompatibleVersions = preferences[INCOMPATIBLE_VERSIONS] ?: false
         val notifyUpdate = preferences[NOTIFY_UPDATES] ?: true
         val unstableUpdate = preferences[UNSTABLE_UPDATES] ?: false
@@ -300,6 +305,8 @@ class PreferenceSettingsRepository(
             deleteApkOnInstall = deleteApkOnInstall,
             dlStatsEnabled = downloadStatisticsEnabled,
             rbLogsEnabled = reproducibilityLogsEnabled,
+            dateFormat = DateFormatOption.entries.find { it.name == dateFormat }
+                ?: DateFormatOption.DEFAULT,
         )
     }
 
@@ -339,6 +346,7 @@ class PreferenceSettingsRepository(
         val ENABLED_REPO_IDS = stringSetPreferencesKey("key_enabled_repo_ids")
 
         // Enums
+        val DATE_FORMAT = stringPreferencesKey("key_date_format")
         val THEME = stringPreferencesKey("key_theme")
         val INSTALLER_TYPE = stringPreferencesKey("key_installer_type")
         val AUTO_SYNC = stringPreferencesKey("key_auto_sync")
@@ -347,6 +355,7 @@ class PreferenceSettingsRepository(
 
         fun MutablePreferences.setting(settings: Settings): Preferences {
             set(LANGUAGE, settings.language)
+            set(DATE_FORMAT, settings.dateFormat.name)
             set(INCOMPATIBLE_VERSIONS, settings.incompatibleVersions)
             set(NOTIFY_UPDATES, settings.notifyUpdate)
             set(UNSTABLE_UPDATES, settings.unstableUpdate)

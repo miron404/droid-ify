@@ -49,6 +49,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.looker.droidify.R
 import com.looker.droidify.compose.components.BackButton
@@ -56,6 +57,7 @@ import com.looker.droidify.compose.components.errorButtonColors
 import com.looker.droidify.compose.repoDetail.components.LastUpdatedCard
 import com.looker.droidify.compose.repoList.GrayScaleColorFilter
 import com.looker.droidify.data.model.Repo
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.utility.text.toAnnotatedString
 import java.util.*
 
@@ -67,6 +69,7 @@ fun RepoDetailScreen(
     viewModel: RepoDetailViewModel = hiltViewModel(),
 ) {
     val repo by viewModel.repo.collectAsState()
+    val dateFormat by viewModel.dateFormat.collectAsStateWithLifecycle()
     var showDeleteDialog by remember { mutableStateOf(false) }
 
     if (showDeleteDialog) {
@@ -114,6 +117,7 @@ fun RepoDetailScreen(
                 RepoDetails(
                     onToggle = { viewModel.enableRepository(it) },
                     repo = repo!!,
+                    dateFormat = dateFormat,
                     modifier = Modifier.padding(paddingValues),
                 )
             }
@@ -125,6 +129,7 @@ fun RepoDetailScreen(
 private fun RepoDetails(
     onToggle: (Boolean) -> Unit,
     repo: Repo,
+    dateFormat: DateFormatOption,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -186,7 +191,7 @@ private fun RepoDetails(
 
         AnimatedVisibility(repo.versionInfo != null) {
             Column {
-                LastUpdatedCard(repo.versionInfo?.timestamp)
+                LastUpdatedCard(repo.versionInfo?.timestamp, dateFormat)
                 Spacer(modifier = Modifier.height(8.dp))
             }
         }

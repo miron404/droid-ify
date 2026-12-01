@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.looker.droidify.R
 import com.looker.droidify.data.local.model.Reproducible
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.model.InstalledItem
 import com.looker.droidify.model.Release
 import com.looker.droidify.model.Repository
@@ -52,6 +53,7 @@ fun ReleaseItem(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    dateFormat: DateFormatOption = DateFormatOption.DEFAULT,
 ) {
     val incompatibility = remember(release) { release.incompatibilities.firstOrNull() }
     val singlePlatform = remember(release) {
@@ -129,7 +131,9 @@ fun ReleaseItem(
                 }
 
                 // Date
-                val dateString = remember(release.added) { formatDate(release.added) }
+                val dateString = remember(release.added, dateFormat) {
+                    formatDate(release.added, dateFormat)
+                }
                 Text(
                     text = dateString,
                     style = MaterialTheme.typography.bodyMedium,

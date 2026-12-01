@@ -2,6 +2,7 @@ package com.looker.droidify.datastore
 
 import androidx.datastore.core.Serializer
 import com.looker.droidify.datastore.model.AutoSync
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.datastore.model.InstallerType
 import com.looker.droidify.datastore.model.LegacyInstallerComponent
 import com.looker.droidify.datastore.model.ProxyPreference
@@ -51,6 +52,7 @@ data class Settings(
     val deleteApkOnInstall: Boolean = false,
     val dlStatsEnabled: Boolean = true,
     val rbLogsEnabled: Boolean = true,
+    val dateFormat: DateFormatOption = DateFormatOption.DEFAULT,
 )
 
 @OptIn(ExperimentalSerializationApi::class)

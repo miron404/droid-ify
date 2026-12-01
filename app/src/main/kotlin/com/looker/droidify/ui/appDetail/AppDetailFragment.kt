@@ -201,6 +201,7 @@ class AppDetailFragment() : ScreenFragment(), AppDetailAdapter.Callbacks {
                             installedItem = state.installedItem,
                             isFavourite = state.isFavourite,
                             allowIncompatibleVersion = state.allowIncompatibleVersions,
+                            dateFormat = state.dateFormat,
                         )
                         updateButtons()
                     }
