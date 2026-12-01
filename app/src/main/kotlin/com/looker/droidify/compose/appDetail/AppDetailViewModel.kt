@@ -9,7 +9,10 @@ import com.looker.droidify.data.model.Package
 import com.looker.droidify.data.model.PackageName
 import com.looker.droidify.data.model.Repo
 import com.looker.droidify.datastore.CustomButtonRepository
+import com.looker.droidify.datastore.SettingsRepository
+import com.looker.droidify.datastore.get
 import com.looker.droidify.datastore.model.CustomButton
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.utility.common.extension.asStateFlow
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.StateFlow
@@ -22,6 +25,7 @@ class AppDetailViewModel @Inject constructor(
     private val appRepository: AppRepository,
     private val repoRepository: RepoRepository,
     private val customButtonRepository: CustomButtonRepository,
+    settingsRepository: SettingsRepository,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -31,6 +35,8 @@ class AppDetailViewModel @Inject constructor(
 
     val customButtons: StateFlow<List<CustomButton>> = customButtonRepository.buttons
         .asStateFlow(emptyList())
+
+    val dateFormat = settingsRepository.get { dateFormat }.asStateFlow(DateFormatOption.DEFAULT)
 
     val state: StateFlow<AppDetailState> = appRepository
         .getApp(PackageName(packageName))

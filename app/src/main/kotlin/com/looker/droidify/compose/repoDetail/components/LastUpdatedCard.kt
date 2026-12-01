@@ -25,19 +25,22 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.looker.droidify.R
+import com.looker.droidify.datastore.model.DateFormatOption
+import com.looker.droidify.utility.common.formatDate
 import java.text.SimpleDateFormat
 import java.util.*
 
 @Composable
 fun LastUpdatedCard(
     timestamp: Long?,
+    dateFormat: DateFormatOption,
     modifier: Modifier = Modifier,
 ) {
-    val lastUpdated = remember(timestamp) {
+    val lastUpdated = remember(timestamp, dateFormat) {
         buildAnnotatedString {
             append("Last updated: ")
             withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) {
-                timestamp?.let { append(formatDate(it)) }
+                timestamp?.let { append(formatLastUpdated(it, dateFormat)) }
             }
         }
     }
@@ -93,8 +96,14 @@ fun LastUpdatedCard(
 
 fun isToday(timestamp: Long): Boolean = DateUtils.isToday(timestamp)
 
-private fun formatDate(timestamp: Long): String {
+private fun formatLastUpdated(timestamp: Long, dateFormat: DateFormatOption): String {
     val date = Date(timestamp)
-    val pattern = if (isToday(timestamp)) "HH:mm" else "yyyy-MM-dd HH:mm"
-    return SimpleDateFormat(pattern, Locale.getDefault()).format(date)
+    val locale = Locale.getDefault()
+    if (isToday(timestamp)) return SimpleDateFormat("HH:mm", locale).format(date)
+    if (dateFormat == DateFormatOption.DEFAULT) {
+        return SimpleDateFormat("yyyy-MM-dd HH:mm", locale).format(date)
+    }
+    val formattedDate = formatDate(timestamp, dateFormat, TimeZone.getDefault())
+    val time = SimpleDateFormat("HH:mm", locale).format(date)
+    return "$formattedDate $time"
 }

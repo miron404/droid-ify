@@ -5,6 +5,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.looker.droidify.database.Database
+import com.looker.droidify.datastore.SettingsRepository
+import com.looker.droidify.datastore.get
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.model.Repository
 import com.looker.droidify.service.Connection
 import com.looker.droidify.service.SyncService
@@ -18,6 +21,7 @@ import javax.inject.Inject
 @HiltViewModel
 class RepositoryViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
+    settingsRepository: SettingsRepository,
 ) : ViewModel() {
 
     val id: Long = savedStateHandle[ARG_REPO_ID] ?: -1
@@ -26,8 +30,12 @@ class RepositoryViewModel @Inject constructor(
 
     private val countStream = Database.ProductAdapter.getCountStream(id)
 
-    val state = combine(repoStream, countStream) { repo, count ->
-        RepositoryPageItem(repo, count)
+    val state = combine(
+        repoStream,
+        countStream,
+        settingsRepository.get { dateFormat },
+    ) { repo, count, dateFormat ->
+        RepositoryPageItem(repo, count, dateFormat)
     }.asStateFlow(RepositoryPageItem())
 
     private val syncConnection = Connection(SyncService::class.java)
@@ -61,4 +69,5 @@ class RepositoryViewModel @Inject constructor(
 data class RepositoryPageItem(
     val repo: Repository? = null,
     val appCount: Int = 0,
+    val dateFormat: DateFormatOption = DateFormatOption.DEFAULT,
 )

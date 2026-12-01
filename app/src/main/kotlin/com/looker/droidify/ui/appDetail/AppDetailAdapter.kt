@@ -51,6 +51,7 @@ import com.looker.droidify.data.local.model.RBLog
 import com.looker.droidify.data.local.model.Reproducible
 import com.looker.droidify.data.local.model.toReproducible
 import com.looker.droidify.datastore.model.CustomButton
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.model.InstalledItem
 import com.looker.droidify.model.Product
 import com.looker.droidify.model.ProductPreference
@@ -370,6 +371,7 @@ class AppDetailAdapter(private val callbacks: Callbacks) :
             val selectedRepository: Boolean,
             val showSignature: Boolean,
             val reproducible: Reproducible,
+            val dateFormat: DateFormatOption,
         ) : Item() {
             override val descriptor: String
                 get() = "release.${repository.id}.${release.identifier}"
@@ -740,6 +742,7 @@ class AppDetailAdapter(private val callbacks: Callbacks) :
         installedItem: InstalledItem?,
         isFavourite: Boolean,
         allowIncompatibleVersion: Boolean,
+        dateFormat: DateFormatOption,
     ) {
         items.clear()
         val productRepository = products.findSuggested(installedItem) ?: run {
@@ -1083,6 +1086,7 @@ class AppDetailAdapter(private val callbacks: Callbacks) :
                     selectedRepository = repository.id == productRepository.second.id,
                     showSignature = release.versionCode in versionsWithMultiSignature,
                     reproducible = rblogs.find { it.hash == release.hash }.toReproducible(),
+                    dateFormat = dateFormat,
                 )
             }
             .sortedByDescending { it.release.versionCode }
@@ -1766,7 +1770,7 @@ class AppDetailAdapter(private val callbacks: Callbacks) :
 
                 holder.source.text =
                     context.getString(stringRes.provided_by_FORMAT, item.repository.name)
-                holder.added.text = formatDate(item.release.added)
+                holder.added.text = formatDate(item.release.added, item.dateFormat)
                 holder.size.text = DataSize(item.release.size).toString()
                 holder.signature.isVisible =
                     item.showSignature && item.release.signature.isNotEmpty()

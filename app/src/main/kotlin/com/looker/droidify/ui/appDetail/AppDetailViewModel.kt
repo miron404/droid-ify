@@ -12,6 +12,7 @@ import com.looker.droidify.database.Database
 import com.looker.droidify.datastore.CustomButtonRepository
 import com.looker.droidify.datastore.SettingsRepository
 import com.looker.droidify.datastore.model.CustomButton
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.datastore.model.InstallerType
 import com.looker.droidify.installer.InstallManager
 import com.looker.droidify.installer.installers.isShizukuAlive
@@ -77,6 +78,7 @@ class AppDetailViewModel @Inject constructor(
                 installedItem = installedItem,
                 isFavourite = packageName in settings.favouriteApps,
                 allowIncompatibleVersions = settings.incompatibleVersions,
+                dateFormat = settings.dateFormat,
                 isSelf = packageName == BuildConfig.APPLICATION_ID,
                 addressIfUnavailable = suggestedAddress,
             )
@@ -169,4 +171,5 @@ data class AppDetailUiState(
     val isFavourite: Boolean = false,
     val allowIncompatibleVersions: Boolean = false,
     val addressIfUnavailable: String? = null,
+    val dateFormat: DateFormatOption = DateFormatOption.DEFAULT,
 )

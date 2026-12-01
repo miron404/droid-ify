@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import com.looker.droidify.R
 import com.looker.droidify.data.model.Package
 import com.looker.droidify.data.model.Repo
+import com.looker.droidify.datastore.model.DateFormatOption
 import com.looker.droidify.utility.common.formatDate
 import com.looker.droidify.utility.common.sdkName
 
@@ -31,6 +32,7 @@ fun PackageItem(
     repo: Repo,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    dateFormat: DateFormatOption,
     modifier: Modifier = Modifier,
     backgroundColor: Color = MaterialTheme.colorScheme.surface,
     label: @Composable RowScope.() -> Unit,
@@ -76,7 +78,7 @@ fun PackageItem(
                 )
             }
             Column(horizontalAlignment = Alignment.End) {
-                val date = remember { formatDate(item.added) }
+                val date = remember(item.added, dateFormat) { formatDate(item.added, dateFormat) }
                 Text(
                     text = date,
                     style = MaterialTheme.typography.bodyMedium,

@@ -1,9 +1,12 @@
 package com.looker.droidify.utility.common
 
 import android.util.Log
+import com.looker.droidify.datastore.model.DateFormatOption
 import java.text.DateFormat
+import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
+import java.util.Locale
 import java.util.TimeZone
 
 private val UTC: TimeZone = TimeZone.getTimeZone("UTC")
@@ -20,10 +23,16 @@ fun Any.log(
     Log.println(type, tag, message.toString())
 }
 
-fun formatDate(millis: Long): String = DateFormat
-    .getDateInstance(DateFormat.SHORT)
-    .apply { timeZone = UTC }
-    .format(Date(millis))
+fun formatDate(
+    millis: Long,
+    dateFormat: DateFormatOption,
+    timeZone: TimeZone = UTC,
+): String {
+    val formatter = dateFormat.pattern?.let { SimpleDateFormat(it, Locale.ROOT) }
+        ?: DateFormat.getDateInstance(DateFormat.SHORT)
+    formatter.timeZone = timeZone
+    return formatter.format(Date(millis))
+}
 
 fun monthlyFileNamesSince(since: Long?): List<String> = buildList {
     val calendar = Calendar.getInstance(UTC)

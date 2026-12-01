@@ -249,6 +249,8 @@
     <string name="whats_new">What\'s new</string>
     <string name="website">Project website</string>
     <string name="prefs_language_title">Language</string>
+    <string name="prefs_date_format_title">Date format</string>
+    <string name="prefs_date_format_default">Default (%1$s)</string>
     <string name="prefs_personalization">Personalization</string>
     <string name="show_less">Show less</string>
     <string name="update_all">Update all</string>
